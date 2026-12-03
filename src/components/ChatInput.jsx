@@ -82,15 +82,19 @@ export default function ChatInput({
     });
   }, [conversation?.id]);
 
-  // Tự động co giãn chiều cao của ô nhập chat (Textarea từ 1 đến 5 dòng)
-  useEffect(() => {
+  // Tự động co giãn chiều cao của ô nhập chat (Textarea từ 1 đến 5 dòng, chống cắt chữ trên máy phóng to cỡ chữ hệ thống như Xiaomi HyperOS)
+  const syncTextareaHeight = () => {
     const textarea = inputRef.current;
     if (textarea) {
-      textarea.style.height = 'auto';
-      const nextHeight = text ? Math.min(Math.max(textarea.scrollHeight, 24), 120) : 24;
+      textarea.style.height = '36px';
+      const nextHeight = textarea.value ? Math.min(Math.max(textarea.scrollHeight, 36), 120) : 36;
       textarea.style.height = `${nextHeight}px`;
       textarea.style.overflowY = textarea.scrollHeight > 120 ? 'auto' : 'hidden';
     }
+  };
+
+  useEffect(() => {
+    syncTextareaHeight();
   }, [text]);
 
   // Đồng bộ nội dung tin nhắn khi chuẩn bị sửa đổi
@@ -498,6 +502,12 @@ export default function ChatInput({
             placeholder={pendingFiles.length > 0 ? "Nhập lời nhắn kèm theo..." : "Tin nhắn"}
             value={text}
             onChange={handleInputChange}
+            onFocus={() => {
+              syncTextareaHeight();
+              setTimeout(() => {
+                inputRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+              }, 220);
+            }}
             onKeyDown={handleKeyDown}
             onPaste={handlePaste}
             style={styles.textInput}

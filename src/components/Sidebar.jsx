@@ -29,12 +29,21 @@ export default function Sidebar({
   const [showCreateGroup, setShowCreateGroup] = useState(false);
   const [groupName, setGroupName] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
-  const [searchResults, setSearchResults] = useState([]);
+  const [allCompanyUsers, setAllCompanyUsers] = useState([]);
+  const [loadingUsers, setLoadingUsers] = useState(false);
   const [selectedUsers, setSelectedUsers] = useState([]);
   const [activeTab, setActiveTab] = useState('all'); // 'all', 'direct', 'group'
   const [uncontactedUsers, setUncontactedUsers] = useState([]);
 
   const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+
+  const normalizeVi = (str) =>
+    String(str || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/g, 'd')
+      .replace(/Đ/g, 'D')
+      .toLowerCase();
 
   // Tìm kiếm người dùng mới từ ô tìm kiếm chính
   useEffect(() => {
@@ -92,24 +101,57 @@ export default function Sidebar({
     }
   };
 
-  // Tìm kiếm người dùng để tạo nhóm/chat
+  // Tải sẵn danh sách toàn bộ tài khoản nội bộ ngay khi mở khung Tạo Nhóm / Cuộc hội thoại mới (không cần gõ tìm kiếm)
   useEffect(() => {
-    if (!searchQuery) {
-      setSearchResults([]);
-      return;
-    }
+    if (!showCreateGroup || !token) return;
+    let cancelled = false;
+    setLoadingUsers(true);
 
-    const delayDebounceFn = setTimeout(() => {
-      fetch(`${API_URL}/auth/search?query=${encodeURIComponent(searchQuery)}`, {
-        headers: { 'Authorization': `Bearer ${token}` }
+    fetch(`${API_URL}/auth/search`, {
+      headers: { Authorization: `Bearer ${token}` }
+    })
+      .then((res) => (res.ok ? res.json() : []))
+      .then((data) => {
+        if (!cancelled && Array.isArray(data)) {
+          setAllCompanyUsers(data);
+        }
       })
-        .then(res => res.json())
-        .then(data => setSearchResults(data))
-        .catch(err => console.error('Lỗi tìm kiếm:', err));
-    }, 300);
+      .catch((err) => console.error('Lỗi tải danh sách tài khoản:', err))
+      .finally(() => {
+        if (!cancelled) setLoadingUsers(false);
+      });
 
-    return () => clearTimeout(delayDebounceFn);
-  }, [searchQuery, token]);
+    return () => {
+      cancelled = true;
+    };
+  }, [showCreateGroup, token, API_URL]);
+
+  // Lọc nhanh tức thì theo từ khoá (hỗ trợ cả tiếng Việt không dấu)
+  const filteredModalUsers = allCompanyUsers.filter((u) => {
+    if (!searchQuery.trim()) return true;
+    const kw = normalizeVi(searchQuery.trim());
+    return (
+      normalizeVi(u.displayName).includes(kw) ||
+      normalizeVi(u.username).includes(kw) ||
+      normalizeVi(u.phone).includes(kw)
+    );
+  });
+
+  const handleToggleSelectAll = () => {
+    const visibleIds = filteredModalUsers.map((u) => u.id);
+    const allVisibleSelected =
+      visibleIds.length > 0 && visibleIds.every((id) => selectedUsers.some((su) => su.id === id));
+
+    if (allVisibleSelected) {
+      setSelectedUsers((prev) => prev.filter((su) => !visibleIds.includes(su.id)));
+    } else {
+      setSelectedUsers((prev) => {
+        const existingMap = new Map(prev.map((su) => [su.id, su]));
+        filteredModalUsers.forEach((u) => existingMap.set(u.id, u));
+        return Array.from(existingMap.values());
+      });
+    }
+  };
 
   const handleUserSelect = (targetUser) => {
     if (selectedUsers.some(u => u.id === targetUser.id)) {
@@ -268,45 +310,66 @@ export default function Sidebar({
       </div>
 
       {/* Banner Đăng ký thông báo đẩy */}
-      {(pushStatus === 'prompt' || pushStatus === 'ios-browser' || pushStatus === 'denied') && !dismissedPushBanner && (
-        <div style={styles.pushBanner}>
-          <div style={styles.pushBannerContent}>
-            <span style={{ fontSize: '1.2rem', display: 'flex', alignItems: 'center' }}>
-              {pushStatus === 'ios-browser' ? '📲' : '🔔'}
-            </span>
-            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 }}>
-              <div style={{ fontSize: '0.8rem', fontWeight: 'bold', color: 'var(--text-primary)' }}>
-                {pushStatus === 'ios-browser'
-                  ? 'Cài ứng dụng vào Màn hình chính'
-                  : pushStatus === 'denied'
-                    ? 'Thông báo đang bị chặn'
-                    : 'Thông báo trên điện thoại'}
+      {(pushStatus === 'prompt' ||
+        pushStatus === 'ios-browser' ||
+        pushStatus === 'in-app-browser' ||
+        pushStatus === 'android-browser' ||
+        pushStatus === 'denied') &&
+        !dismissedPushBanner && (
+          <div style={styles.pushBanner}>
+            <div style={styles.pushBannerContent}>
+              <span style={{ fontSize: '1.2rem', display: 'flex', alignItems: 'center' }}>
+                {pushStatus === 'ios-browser' ||
+                pushStatus === 'in-app-browser' ||
+                pushStatus === 'android-browser'
+                  ? '📲'
+                  : '🔔'}
+              </span>
+              <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 }}>
+                <div style={{ fontSize: '0.8rem', fontWeight: 'bold', color: 'var(--text-primary)' }}>
+                  {pushStatus === 'ios-browser'
+                    ? 'Cài ứng dụng vào Màn hình chính'
+                    : pushStatus === 'in-app-browser'
+                      ? 'Mở bằng trình duyệt Chrome'
+                      : pushStatus === 'android-browser'
+                        ? 'Dùng Chrome để bật thông báo'
+                        : pushStatus === 'denied'
+                          ? 'Thông báo đang bị chặn'
+                          : 'Thông báo trên điện thoại'}
+                </div>
+                <div style={{ fontSize: '0.65rem', color: 'var(--text-secondary)', lineHeight: '0.9rem' }}>
+                  {pushStatus === 'ios-browser'
+                    ? 'Nhấn Chia sẻ ⬆️ -> Thêm vào MH chính để nhận thông báo'
+                    : pushStatus === 'in-app-browser'
+                      ? 'Trình duyệt trong Zalo/Messenger chặn thông báo đẩy'
+                      : pushStatus === 'android-browser'
+                        ? 'Trình duyệt mặc định của máy chặn thông báo Web'
+                        : pushStatus === 'denied'
+                          ? 'Bấm để xem cách bật lại quyền thông báo'
+                          : 'Nhận cuộc gọi & tin nhắn mới cả khi tắt app'}
+                </div>
               </div>
-              <div style={{ fontSize: '0.65rem', color: 'var(--text-secondary)', lineHeight: '0.9rem' }}>
+              <button
+                onClick={onEnablePush}
+                style={styles.pushBannerBtn}
+                className="btn-interactive"
+              >
                 {pushStatus === 'ios-browser'
-                  ? 'Nhấn Chia sẻ ⬆️ -> Thêm vào MH chính để nhận thông báo'
-                  : pushStatus === 'denied'
-                    ? 'Bấm để xem cách bật lại quyền thông báo'
-                    : 'Nhận cuộc gọi & tin nhắn mới cả khi tắt app'}
-              </div>
+                  ? 'Hướng dẫn'
+                  : pushStatus === 'in-app-browser' || pushStatus === 'android-browser'
+                    ? 'Mở Chrome'
+                    : 'Bật ngay'}
+              </button>
+              <button
+                onClick={onDismissPushBanner}
+                style={styles.pushBannerCloseBtn}
+                title="Đóng thông báo"
+              >
+                <FiX size={14} />
+              </button>
             </div>
-            <button 
-              onClick={onEnablePush} 
-              style={styles.pushBannerBtn}
-              className="btn-interactive"
-            >
-              {pushStatus === 'ios-browser' ? 'Hướng dẫn' : 'Bật ngay'}
-            </button>
-            <button 
-              onClick={onDismissPushBanner} 
-              style={styles.pushBannerCloseBtn}
-              title="Đóng thông báo"
-            >
-              <FiX size={14} />
-            </button>
           </div>
-        </div>
-      )}
+        )}
 
       {/* Tabs */}
       <div style={styles.tabsContainer}>
@@ -498,23 +561,63 @@ export default function Sidebar({
               </div>
 
               <div style={styles.inputGroup}>
-                <label style={styles.modalLabel}>Tìm thành viên</label>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <label style={styles.modalLabel}>
+                    Chọn thành viên ({selectedUsers.length}/{allCompanyUsers.length})
+                  </label>
+                  {filteredModalUsers.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleToggleSelectAll}
+                      style={{
+                        background: 'none',
+                        border: 'none',
+                        color: 'var(--primary)',
+                        fontSize: '0.78rem',
+                        fontWeight: '600',
+                        cursor: 'pointer',
+                        padding: '2px 4px'
+                      }}
+                    >
+                      {filteredModalUsers.every((u) => selectedUsers.some((su) => su.id === u.id))
+                        ? 'Bỏ chọn hết'
+                        : 'Chọn tất cả'}
+                    </button>
+                  )}
+                </div>
                 <div style={styles.modalSearchWrapper}>
                   <FiSearch style={styles.modalSearchIcon} />
                   <input
                     type="text"
-                    placeholder="Nhập tên, username hoặc số điện thoại..."
+                    placeholder="Lọc nhanh theo tên, tài khoản hoặc SĐT..."
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     style={styles.modalSearchInput}
                   />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      style={{
+                        position: 'absolute',
+                        right: '10px',
+                        background: 'none',
+                        border: 'none',
+                        color: 'var(--text-muted)',
+                        cursor: 'pointer',
+                        display: 'flex'
+                      }}
+                    >
+                      <FiX size={15} />
+                    </button>
+                  )}
                 </div>
               </div>
 
               {/* Selected Users Pill list */}
               {selectedUsers.length > 0 && (
                 <div style={styles.pillContainer}>
-                  {selectedUsers.map(u => (
+                  {selectedUsers.map((u) => (
                     <span key={u.id} style={styles.userPill}>
                       {u.displayName}
                       <FiX style={styles.pillRemove} onClick={() => handleUserSelect(u)} />
@@ -523,26 +626,56 @@ export default function Sidebar({
                 </div>
               )}
 
-              {/* Search Results */}
-              <div style={styles.resultsList}>
-                {searchResults.map(u => {
-                  const isChecked = selectedUsers.some(su => su.id === u.id);
-                  return (
-                    <div key={u.id} style={styles.resultItem} onClick={() => handleUserSelect(u)}>
-                      <Avatar url={u.avatarUrl} name={u.displayName} size={36} />
-                      <div style={styles.resultInfo}>
-                        <span style={styles.resultName}>{u.displayName}</span>
-                        <span style={styles.resultSub}>{u.username}</span>
+              {/* Danh sách toàn bộ tài khoản nội bộ hiển thị sẵn để tích chọn ngay */}
+              <div style={styles.resultsList} className="scroll-optimized">
+                {loadingUsers ? (
+                  <div style={{ textAlign: 'center', padding: '18px 0', color: 'var(--text-secondary)', fontSize: '0.82rem' }}>
+                    Đang tải danh sách tài khoản...
+                  </div>
+                ) : filteredModalUsers.length === 0 ? (
+                  <div style={{ textAlign: 'center', padding: '18px 0', color: 'var(--text-muted)', fontSize: '0.82rem' }}>
+                    {searchQuery ? 'Không tìm thấy tài khoản phù hợp' : 'Chưa có tài khoản khác trong hệ thống'}
+                  </div>
+                ) : (
+                  filteredModalUsers.map((u) => {
+                    const isChecked = selectedUsers.some((su) => su.id === u.id);
+                    const isUserOnline = onlineUsers.includes(u.id) || u.status === 'online';
+                    return (
+                      <div
+                        key={u.id}
+                        style={{
+                          ...styles.resultItem,
+                          background: isChecked ? 'rgba(99, 102, 241, 0.12)' : 'rgba(255,255,255,0.03)',
+                          border: isChecked ? '1px solid rgba(99, 102, 241, 0.45)' : '1px solid transparent'
+                        }}
+                        onClick={() => handleUserSelect(u)}
+                      >
+                        <div style={{ position: 'relative', flexShrink: 0 }}>
+                          <Avatar url={u.avatarUrl} name={u.displayName} size={36} />
+                          {isUserOnline && (
+                            <span
+                              className="badge-status status-online"
+                              style={{ position: 'absolute', bottom: 0, right: 0 }}
+                            />
+                          )}
+                        </div>
+                        <div style={styles.resultInfo}>
+                          <span style={styles.resultName}>{u.displayName}</span>
+                          <span style={styles.resultSub}>
+                            @{u.username}
+                            {u.phone ? ` • ${u.phone}` : ''}
+                          </span>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          onChange={() => {}}
+                          style={styles.checkbox}
+                        />
                       </div>
-                      <input 
-                        type="checkbox" 
-                        checked={isChecked}
-                        onChange={() => {}} // Handle on click div
-                        style={styles.checkbox}
-                      />
-                    </div>
-                  );
-                })}
+                    );
+                  })
+                )}
               </div>
             </div>
 
@@ -915,9 +1048,10 @@ const styles = {
   resultsList: {
     display: 'flex',
     flexDirection: 'column',
-    gap: '8px',
-    maxHeight: '200px',
-    overflowY: 'auto'
+    gap: '6px',
+    maxHeight: '260px',
+    overflowY: 'auto',
+    paddingRight: '4px'
   },
   resultItem: {
     display: 'flex',

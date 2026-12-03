@@ -33,12 +33,55 @@ function isIOSDevice() {
   return /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 }
 
+function isAndroidDevice() {
+  if (typeof navigator === 'undefined') return false;
+  return /Android/i.test(navigator.userAgent || '');
+}
+
+function isInAppWebView() {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  return /Zalo|FBAN|FBAV|FB_IAB|Messenger|Instagram|BytedanceWebview|TikTok|MicroMessenger|Line\//i.test(ua);
+}
+
 function isStandalonePWA() {
   if (typeof window === 'undefined') return false;
   return Boolean(
     window.navigator?.standalone ||
       (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
   );
+}
+
+/**
+ * Mở thẳng trang hiện tại sang trình duyệt Google Chrome trên Android bằng Android Intent
+ * (Thoát khỏi trình duyệt phụ của Zalo/Messenger hoặc Mi Browser mặc định trên máy Xiaomi/Redmi nội địa)
+ */
+export function openInAndroidChrome() {
+  if (typeof window === 'undefined') return;
+  const currentUrl = window.location.href;
+  try {
+    const parsed = new URL(currentUrl);
+    const scheme = parsed.protocol.replace(':', '') || 'https';
+    const hostAndPath = `${parsed.host}${parsed.pathname}${parsed.search}${parsed.hash}`;
+    const intentUrl = `intent://${hostAndPath}#Intent;scheme=${scheme};package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(currentUrl)};end`;
+    window.location.href = intentUrl;
+  } catch (e) {
+    window.open(currentUrl, '_blank');
+  }
+}
+
+function classifyUnsupportedEnvironment() {
+  if (isIOSDevice()) {
+    if (!isStandalonePWA()) return 'ios-browser';
+    return 'ios-old';
+  }
+  if (isInAppWebView()) {
+    return 'in-app-browser';
+  }
+  if (isAndroidDevice()) {
+    return 'android-browser';
+  }
+  return 'unsupported';
 }
 
 export default function usePushNotification(token, socket) {
@@ -49,7 +92,7 @@ export default function usePushNotification(token, socket) {
 
   const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 
-  // Đồng bộ subscription lên Backend qua cả HTTP API (bền vững ngay cả khi Socket chưa kịp kết nối) và Socket
+  // Đồng bộ subscription lên Backend qua cả HTTP API và Socket
   const syncSubscriptionToServer = useCallback(
     async (subscription, userToken) => {
       const activeToken = userToken || token;
@@ -58,7 +101,6 @@ export default function usePushNotification(token, socket) {
       const subJson = typeof subscription.toJSON === 'function' ? subscription.toJSON() : subscription;
       let httpSuccess = false;
 
-      // 1. Đồng bộ qua HTTP POST (Mã hoá base64 để tương thích mọi lớp Proxy/WAF)
       try {
         const encodedPayload = window.btoa(unescape(encodeURIComponent(JSON.stringify(subJson))));
         const res = await fetch(`${API_URL}/chat/device-token`, {
@@ -76,11 +118,11 @@ export default function usePushNotification(token, socket) {
         console.warn('[Web Push] Đồng bộ HTTP gặp lỗi, sẽ thử qua Socket:', err);
       }
 
-      // 2. Đồng bộ bổ sung qua Socket nếu đang kết nối
       if (socket && socket.connected) {
         return new Promise((resolve) => {
           socket.emit('sync-push-subscription', { subscription: subJson }, (res) => {
             if ((res && res.success) || httpSuccess) {
+              localStorage.removeItem('chat_local_notif_only');
               setPushStatus('granted');
               resolve({ success: true });
             } else {
@@ -92,6 +134,7 @@ export default function usePushNotification(token, socket) {
       }
 
       if (httpSuccess) {
+        localStorage.removeItem('chat_local_notif_only');
         setPushStatus('granted');
         return { success: true };
       }
@@ -106,16 +149,24 @@ export default function usePushNotification(token, socket) {
   const subscribeUserToPush = useCallback(
     async (userToken, forceRefresh = false) => {
       let currentStep = 'Khởi tạo';
-      if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
-        if (isIOSDevice() && !isStandalonePWA()) {
-          setPushStatus('ios-browser');
-          return {
-            success: false,
-            error: 'Trên iPhone/iPad, bạn cần bấm nút Chia sẻ (Share) -> "Thêm vào MH chính" rồi mở ứng dụng từ Màn hình chính để nhận thông báo.'
-          };
+      const hasSW = typeof navigator !== 'undefined' && 'serviceWorker' in navigator;
+      const hasNotif = typeof window !== 'undefined' && 'Notification' in window;
+      const hasPushMgr = typeof window !== 'undefined' && 'PushManager' in window;
+
+      if (!hasSW || !hasNotif || !hasPushMgr) {
+        // Nếu trình duyệt vẫn hỗ trợ Notification cục bộ dù không có PushManager (một số trình duyệt Android nội địa)
+        if (hasNotif && Notification.permission === 'granted') {
+          localStorage.setItem('chat_local_notif_only', 'true');
+          setPushStatus('local-only');
+          return { success: true, localOnly: true };
         }
-        setPushStatus('unsupported');
-        return { success: false, error: 'Thiết bị hoặc trình duyệt không hỗ trợ API Web Push.' };
+        const envStatus = classifyUnsupportedEnvironment();
+        setPushStatus(envStatus);
+        return {
+          success: false,
+          envStatus,
+          error: 'Trình duyệt hiện tại không hỗ trợ API thông báo đẩy nền.'
+        };
       }
 
       const activeToken = userToken || token;
@@ -141,12 +192,10 @@ export default function usePushNotification(token, socket) {
         currentStep = 'Kiểm tra đăng ký Push hiện có';
         let subscription = await registration.pushManager.getSubscription();
 
-        // Huỷ subscription cũ nếu VAPID key không trùng khớp từng byte, hoặc người dùng bấm làm mới cưỡng bức
         const keyMatched = subscription ? isSameServerKey(subscription, expectedKeyBytes) : false;
         if (subscription && (forceRefresh || !keyMatched || (savedKey && savedKey !== publicKey))) {
           await subscription.unsubscribe().catch(() => {});
           subscription = null;
-          // Chờ ngắn 250ms để tiến trình APNs (iOS) / FCM (Android) hoàn tất thu hồi trước khi xin token mới
           await new Promise((r) => setTimeout(r, 250));
         }
 
@@ -173,6 +222,17 @@ export default function usePushNotification(token, socket) {
         return await syncSubscriptionToServer(subscription, activeToken);
       } catch (e) {
         console.error('Lỗi thiết lập thông báo đẩy:', e);
+        // Trường hợp máy Android xách tay nội địa (ví dụ Redmi K-series) đã cấp quyền Notification trên Chrome
+        // nhưng tắt "Dịch vụ Google cơ bản" làm FCM trả lỗi push service error -> kích hoạt chế độ thông báo trực tiếp!
+        if (hasNotif && Notification.permission === 'granted') {
+          localStorage.setItem('chat_local_notif_only', 'true');
+          setPushStatus('local-only');
+          return {
+            success: true,
+            localOnly: true,
+            fcmWarning: e?.message || 'Google FCM bị chặn trên ROM nội địa'
+          };
+        }
         setPushStatus('prompt');
         return {
           success: false,
@@ -197,8 +257,16 @@ export default function usePushNotification(token, socket) {
       return;
     }
 
-    if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
-      setPushStatus('unsupported');
+    const hasSW = 'serviceWorker' in navigator;
+    const hasNotif = 'Notification' in window;
+    const hasPushMgr = 'PushManager' in window;
+
+    if (!hasSW || !hasNotif || !hasPushMgr) {
+      if (hasNotif && Notification.permission === 'granted') {
+        setPushStatus('local-only');
+        return;
+      }
+      setPushStatus(classifyUnsupportedEnvironment());
       return;
     }
 
@@ -213,11 +281,10 @@ export default function usePushNotification(token, socket) {
       }
     } catch (err) {
       console.error('Lỗi kiểm tra trạng thái push:', err);
-      setPushStatus('unsupported');
+      setPushStatus(classifyUnsupportedEnvironment());
     }
   }, [token, subscribeUserToPush]);
 
-  // Lắng nghe sự kiện xoay vòng token từ Service Worker & tự động đồng bộ lại khi người dùng mở lại App từ màn hình nền
   const lastForegroundSyncRef = useRef(0);
   useEffect(() => {
     if (!('serviceWorker' in navigator) || !token) return;
@@ -228,7 +295,6 @@ export default function usePushNotification(token, socket) {
     };
     const handleVisibilityOrFocus = () => {
       if (document.visibilityState !== 'visible') return;
-      // visibilitychange + focus thường bắn cùng lúc khi mở khoá máy → chỉ đồng bộ tối đa 1 lần / 2 phút
       const now = Date.now();
       if (now - lastForegroundSyncRef.current < 2 * 60 * 1000) return;
       lastForegroundSyncRef.current = now;
@@ -251,15 +317,44 @@ export default function usePushNotification(token, socket) {
     if (isIOSDevice() && !isStandalonePWA()) {
       alert(
         '📲 HƯỚNG DẪN BẬT THÔNG BÁO TRÊN IPHONE:\n\n' +
-          '1. Nhấn vào nút Chia sẻ (Share - biểu tượng ô vuông có mũi tên hướng lên ở thanh công cụ Safari).\n' +
+          '1. Nhấn vào nút Chia sẻ (Share ⬆️ ở thanh dưới Safari).\n' +
           '2. Chọn "Thêm vào MH chính" (Add to Home Screen) -> Nhấn "Thêm".\n' +
           '3. Ra màn hình chính mở ứng dụng ChatTikovia và bấm "Bật thông báo".'
       );
       return;
     }
 
-    if (typeof window === 'undefined' || !('Notification' in window)) {
-      alert('Trình duyệt hoặc thiết bị này không hỗ trợ thông báo đẩy.');
+    const hasNotif = typeof window !== 'undefined' && 'Notification' in window;
+    const hasPushMgr = typeof window !== 'undefined' && 'PushManager' in window;
+
+    // Nếu người dùng đang mở bằng trình duyệt trong Zalo/Messenger hoặc Mi Browser mặc định của Xiaomi/Redmi
+    if (!hasNotif || (!hasPushMgr && isAndroidDevice())) {
+      const env = classifyUnsupportedEnvironment();
+      if (env === 'in-app-browser') {
+        const goChrome = window.confirm(
+          '📲 Bạn đang mở ChatTikovia bên trong trình duyệt phụ của Zalo / Messenger (không hỗ trợ thông báo).\n\n' +
+            'Bấm "OK" để chuyển sang mở bằng Google Chrome ngay bây giờ!'
+        );
+        if (goChrome) openInAndroidChrome();
+        return;
+      }
+      if (env === 'android-browser') {
+        const goChrome = window.confirm(
+          '📲 Trình duyệt mặc định của máy (Mi Browser / trình duyệt hãng) chặn tính năng thông báo Web.\n\n' +
+            '• Bấm "OK" để mở thẳng bằng Google Chrome (sau đó chọn "Thêm vào màn hình chính" từ Chrome).\n' +
+            '• Nếu máy xách tay nội địa chưa cài Chrome, bạn chỉ cần tải Google Chrome (hoặc Microsoft Edge) là bật được ngay!'
+        );
+        if (goChrome) openInAndroidChrome();
+        return;
+      }
+      if (env === 'ios-old') {
+        alert(
+          '⚠️ Phiên bản iOS trên máy đang thấp hơn iOS 16.4.\n\n' +
+            'Vui lòng vào Cài đặt -> Cài đặt chung -> Cập nhật phần mềm (lên iOS 16.4 trở lên) để nhận thông báo đẩy.'
+        );
+        return;
+      }
+      alert('Trình duyệt hiện tại không hỗ trợ thông báo đẩy. Vui lòng mở bằng Google Chrome, Microsoft Edge hoặc Safari.');
       return;
     }
 
@@ -271,7 +366,12 @@ export default function usePushNotification(token, socket) {
         if (!res.success) {
           res = await subscribeUserToPush(token, true);
         }
-        if (res.success) {
+        if (res.success && res.localOnly) {
+          alert(
+            '✅ Đã bật chuông & thông báo trực tiếp thành công!\n\n' +
+              '💡 Lưu ý nhỏ cho máy xách tay nội địa (Redmi/Xiaomi): Để nhận thông báo cả khi vuốt tắt hẳn Chrome, hãy bật "Dịch vụ Google cơ bản" trong Cài đặt -> Cài đặt bổ sung -> Tài khoản & đồng bộ, và đặt Pin của Chrome thành "Không hạn chế".'
+          );
+        } else if (res.success) {
           alert('✅ Đã bật và đồng bộ thông báo đẩy + âm báo trên điện thoại thành công!');
         } else {
           alert(`Đăng ký với máy chủ thất bại. Chi tiết: ${res.error}\n\nVui lòng tải lại trang và thử lại.`);
@@ -280,8 +380,8 @@ export default function usePushNotification(token, socket) {
         setPushStatus('denied');
         alert(
           '⚠️ Quyền thông báo đang bị chặn trên thiết bị này.\n\n' +
-            '• Trên iPhone: Vào Cài đặt (Settings) -> Thông báo (Notifications) -> ChatTikovia -> Bật "Cho phép thông báo" & "Âm thanh".\n' +
-            '• Trên Android: Nhấn giữ biểu tượng ChatTikovia -> Thông tin ứng dụng -> Thông báo -> Bật Cho phép.'
+            '• Trên Android: Nhấn giữ biểu tượng ChatTikovia (hoặc Chrome) -> Thông tin ứng dụng -> Thông báo -> Bật Cho phép.\n' +
+            '• Trên iPhone: Vào Cài đặt -> Thông báo -> ChatTikovia -> Bật "Cho phép thông báo" & "Âm thanh".'
         );
       } else {
         setPushStatus('prompt');
@@ -296,11 +396,20 @@ export default function usePushNotification(token, socket) {
   const handleTestPushNotification = useCallback(async () => {
     if (!token) return;
     try {
-      // Phát thử chuông báo ngay lập tức để kiểm tra loa thiết bị
       playNotificationChime();
 
-      // Đảm bảo đồng bộ subscription mới nhất trước khi test
-      await subscribeUserToPush(token, false);
+      const subRes = await subscribeUserToPush(token, false);
+      if (subRes?.localOnly && 'serviceWorker' in navigator) {
+        const reg = await navigator.serviceWorker.ready;
+        await reg.showNotification('🔔 Kiểm tra thông báo ChatTikovia', {
+          body: 'Thông báo trực tiếp & chuông báo trên máy của bạn đang hoạt động tốt!',
+          icon: '/pwa-192x192.png',
+          badge: '/badge-96x96.png',
+          vibrate: [200, 100, 200]
+        });
+        alert('🔔 Đã phát chuông & bật thông báo thử thành công!');
+        return;
+      }
 
       let res = await fetch(`${API_URL}/chat/device-test`, {
         method: 'POST',
@@ -310,7 +419,6 @@ export default function usePushNotification(token, socket) {
       });
       let data = await res.json();
 
-      // Nếu tất cả subscription cũ trên server bị hết hạn/lỗi (sent === 0), tự động làm mới cưỡng bức token và gửi lại
       if (!res.ok || data.sent === 0) {
         const refreshRes = await subscribeUserToPush(token, true);
         if (!refreshRes.success) {

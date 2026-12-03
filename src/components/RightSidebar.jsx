@@ -151,9 +151,18 @@ export default function RightSidebar({
   const [editingGroupNameVal, setEditingGroupNameVal] = useState('');
   const [showAddMembersModal, setShowAddMembersModal] = useState(false);
   const [memberSearchQuery, setMemberSearchQuery] = useState('');
-  const [memberSearchResults, setMemberSearchResults] = useState([]);
+  const [availableUsers, setAvailableUsers] = useState([]);
+  const [loadingAvailableUsers, setLoadingAvailableUsers] = useState(false);
   const [selectedNewMemberIds, setSelectedNewMemberIds] = useState([]);
   const [isUploadingGroupAvatar, setIsUploadingGroupAvatar] = useState(false);
+
+  const normalizeVi = (str) =>
+    String(str || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/g, 'd')
+      .replace(/Đ/g, 'D')
+      .toLowerCase();
 
   const groupAvatarInputRef = useRef(null);
 
@@ -214,27 +223,43 @@ export default function RightSidebar({
     }
   };
 
-  // Tìm kiếm người dùng mới để thêm vào nhóm
-  const handleSearchNewMembers = async () => {
-    if (!memberSearchQuery.trim()) {
-      setMemberSearchResults([]);
-      return;
-    }
-    try {
-      const res = await fetch(`${API_URL}/auth/search?query=${encodeURIComponent(memberSearchQuery)}`, {
-        headers: { 'Authorization': `Bearer ${token}` }
+  // Tải sẵn danh sách toàn bộ tài khoản chưa có trong nhóm ngay khi mở popup "Thêm thành viên"
+  useEffect(() => {
+    if (!showAddMembersModal || !token) return;
+    let cancelled = false;
+    setLoadingAvailableUsers(true);
+
+    fetch(`${API_URL}/auth/search`, {
+      headers: { Authorization: `Bearer ${token}` }
+    })
+      .then((res) => (res.ok ? res.json() : []))
+      .then((users) => {
+        if (!cancelled && Array.isArray(users)) {
+          const currentMemberIds = conversation.members.map((m) => m.user.id);
+          setAvailableUsers(users.filter((u) => !currentMemberIds.includes(u.id)));
+        }
+      })
+      .catch((e) => console.error(e))
+      .finally(() => {
+        if (!cancelled) setLoadingAvailableUsers(false);
       });
-      if (res.ok) {
-        const users = await res.json();
-        // Lọc những người đã là thành viên nhóm
-        const currentMemberIds = conversation.members.map(m => m.user.id);
-        const filtered = users.filter(u => !currentMemberIds.includes(u.id));
-        setMemberSearchResults(filtered);
-      }
-    } catch (e) {
-      console.error(e);
-    }
-  };
+
+    return () => {
+      cancelled = true;
+    };
+  }, [showAddMembersModal, token, conversation.members]);
+
+  const memberSearchResults = availableUsers.filter((u) => {
+    if (!memberSearchQuery.trim()) return true;
+    const kw = normalizeVi(memberSearchQuery.trim());
+    return (
+      normalizeVi(u.displayName).includes(kw) ||
+      normalizeVi(u.username).includes(kw) ||
+      normalizeVi(u.phone).includes(kw)
+    );
+  });
+
+  const handleSearchNewMembers = () => {};
 
   // Xác nhận thêm thành viên
   const handleAddMembersSubmit = async () => {
@@ -254,7 +279,6 @@ export default function RightSidebar({
       }
       setShowAddMembersModal(false);
       setMemberSearchQuery('');
-      setMemberSearchResults([]);
       setSelectedNewMemberIds([]);
     } catch (e) {
       alert(e.message);
@@ -1016,12 +1040,12 @@ export default function RightSidebar({
         </div>
       {/* Modal Thêm thành viên */}
       {showAddMembersModal && (
-        <div style={styles.modalOverlay} onClick={() => { setShowAddMembersModal(false); setMemberSearchResults([]); setSelectedNewMemberIds([]); }}>
+        <div style={styles.modalOverlay} onClick={() => { setShowAddMembersModal(false); setMemberSearchQuery(''); setSelectedNewMemberIds([]); }}>
           <div style={styles.modalContent} onClick={(e) => e.stopPropagation()} className="glass-card anim-scale-in">
             <div style={styles.modalHeader}>
               <h3 style={{ margin: 0, fontSize: '0.95rem', color: 'var(--text-primary)' }}>Thêm thành viên</h3>
               <button 
-                onClick={() => { setShowAddMembersModal(false); setMemberSearchResults([]); setSelectedNewMemberIds([]); }} 
+                onClick={() => { setShowAddMembersModal(false); setMemberSearchQuery(''); setSelectedNewMemberIds([]); }} 
                 style={styles.modalCloseBtn}
                 className="btn-interactive"
               >
@@ -1033,28 +1057,30 @@ export default function RightSidebar({
               <div style={styles.searchBox}>
                 <input 
                   type="text"
-                  placeholder="Tìm theo tên, tài khoản hoặc SĐT..."
+                  placeholder="Lọc nhanh theo tên, tài khoản hoặc SĐT..."
                   value={memberSearchQuery}
                   onChange={(e) => setMemberSearchQuery(e.target.value)}
                   className="input-premium"
                   style={{ flex: 1, padding: '8px 10px', fontSize: '0.8rem' }}
-                  onKeyDown={(e) => e.key === 'Enter' && handleSearchNewMembers()}
                 />
-                <button onClick={handleSearchNewMembers} style={styles.searchBtn} className="btn-interactive">Tìm</button>
               </div>
 
               <div style={{
                 display: 'flex',
                 flexDirection: 'column',
                 gap: '8px',
-                maxHeight: '220px',
+                maxHeight: '240px',
                 overflowY: 'auto',
                 marginTop: '10px',
                 paddingRight: '4px'
               }} className="scroll-optimized">
-                {memberSearchResults.length === 0 ? (
+                {loadingAvailableUsers ? (
+                  <div style={{ color: 'var(--text-secondary)', fontSize: '0.78rem', textAlign: 'center', padding: '14px 0' }}>
+                    Đang tải danh sách tài khoản...
+                  </div>
+                ) : memberSearchResults.length === 0 ? (
                   <div style={{ color: 'var(--text-muted)', fontSize: '0.78rem', textAlign: 'center', padding: '12px 0' }}>
-                    {memberSearchQuery ? 'Không tìm thấy kết quả phù hợp' : 'Hãy nhập từ khóa để tìm kiếm'}
+                    {memberSearchQuery ? 'Không tìm thấy tài khoản phù hợp' : 'Tất cả nhân viên đều đã ở trong nhóm này'}
                   </div>
                 ) : (
                   memberSearchResults.map(u => {
@@ -1108,7 +1134,7 @@ export default function RightSidebar({
 
             <div style={styles.modalFooter}>
               <button 
-                onClick={() => { setShowAddMembersModal(false); setMemberSearchResults([]); setSelectedNewMemberIds([]); }} 
+                onClick={() => { setShowAddMembersModal(false); setMemberSearchQuery(''); setSelectedNewMemberIds([]); }} 
                 style={styles.btnSecondary}
                 className="btn-interactive"
               >

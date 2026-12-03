@@ -404,6 +404,24 @@ self.addEventListener('message', (event) => {
       })
       .catch(() => {});
     if (event.waitUntil) event.waitUntil(task);
+  } else if (event.data?.type === 'SHOW_LOCAL_NOTIFICATION' && event.data.title) {
+    const { title, body, conversationId, tag } = event.data;
+    const task = self.registration
+      .showNotification(title, {
+        body: body || 'Bạn có tin nhắn mới',
+        icon: APP_ICON,
+        badge: STATUS_BAR_BADGE,
+        tag: tag || (conversationId ? `local-conv-${conversationId}` : `local-${Date.now()}`),
+        renotify: true,
+        vibrate: [220, 100, 220],
+        data: {
+          url: '/',
+          conversationId: conversationId || null,
+          type: 'message'
+        }
+      })
+      .catch(() => {});
+    if (event.waitUntil) event.waitUntil(task);
   }
 });
 

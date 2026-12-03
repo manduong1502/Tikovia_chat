@@ -63,10 +63,14 @@ export default function ProfileView({
   const getPermissionText = (status) => {
     switch (status) {
       case 'granted': return 'Đã bật thông báo';
+      case 'local-only': return 'Đã bật chuông & thông báo trực tiếp';
       case 'prompt': return 'Chưa kích hoạt';
       case 'ios-browser': return 'Cần thêm vào Màn hình chính (iOS)';
+      case 'ios-old': return 'Cần cập nhật iOS 16.4+';
+      case 'in-app-browser': return 'Đang mở trong Zalo/Messenger (Cần mở bằng Chrome)';
+      case 'android-browser': return 'Cần mở bằng Google Chrome / Edge';
       case 'denied': return 'Bị chặn bởi trình duyệt';
-      case 'unsupported': return 'Thiết bị không hỗ trợ';
+      case 'unsupported': return 'Trình duyệt không hỗ trợ';
       case 'insecure': return 'Không bảo mật (Cần HTTPS)';
       case 'checking': return 'Đang kiểm tra...';
       default: return 'Không xác định';
@@ -75,9 +79,13 @@ export default function ProfileView({
 
   const getStatusColor = (status) => {
     switch (status) {
-      case 'granted': return '#10b981';
+      case 'granted':
+      case 'local-only': return '#10b981';
       case 'prompt':
-      case 'ios-browser': return '#f59e0b';
+      case 'ios-browser':
+      case 'in-app-browser':
+      case 'android-browser': return '#f59e0b';
+      case 'ios-old':
       case 'denied': return '#ef4444';
       case 'unsupported':
       case 'insecure': return '#ef4444';
@@ -86,7 +94,15 @@ export default function ProfileView({
   };
 
   const shouldShowButton = (status) => {
-    return status === 'prompt' || status === 'granted' || status === 'ios-browser' || status === 'denied';
+    return (
+      status === 'prompt' ||
+      status === 'granted' ||
+      status === 'local-only' ||
+      status === 'ios-browser' ||
+      status === 'in-app-browser' ||
+      status === 'android-browser' ||
+      status === 'denied'
+    );
   };
 
   const getHelpText = (status) => {
@@ -95,10 +111,18 @@ export default function ProfileView({
         return '⚠️ Tính năng thông báo đẩy yêu cầu kết nối HTTPS bảo mật. Vui lòng thiết lập SSL/HTTPS cho tên miền của bạn để kích hoạt.';
       case 'ios-browser':
         return '📲 Trên iPhone/iPad: Nhấn nút Chia sẻ (Share ⬆️) ở thanh công cụ Safari -> Chọn "Thêm vào MH chính" (Add to Home Screen) -> Mở ứng dụng ChatTikovia từ màn hình chính rồi bấm "Bật thông báo".';
+      case 'ios-old':
+        return '⚠️ Máy iPhone này đang ở phiên bản thấp hơn iOS 16.4. Vui lòng vào Cài đặt -> Cài đặt chung -> Cập nhật phần mềm để nhận thông báo đẩy.';
+      case 'in-app-browser':
+        return '📲 Bạn đang mở link bên trong Zalo/Messenger nên bị chặn thông báo. Hãy bấm nút "Mở bằng Chrome" bên trên (hoặc dấu 3 chấm góc trên -> Mở bằng trình duyệt) rồi lưu ra màn hình chính.';
+      case 'android-browser':
+        return '📲 Điện thoại của bạn rất tốt nhưng trình duyệt mặc định của hãng (như Mi Browser trên Xiaomi/Redmi) không hỗ trợ thông báo Web. Hãy bấm "Mở bằng Chrome" (hoặc tải Google Chrome / Microsoft Edge) rồi chọn "Thêm vào màn hình chính" từ Chrome là bật được ngay!';
+      case 'local-only':
+        return '✅ Đã bật chuông & thông báo trực tiếp! (Lưu ý trên máy Xiaomi/Redmi nội địa: nếu muốn nhận thông báo cả khi vuốt đóng hẳn Chrome, hãy bật "Dịch vụ Google cơ bản" trong Cài đặt -> Cài đặt bổ sung -> Tài khoản & đồng bộ, và đặt Pin của Chrome thành "Không hạn chế").';
       case 'unsupported':
-        return '⚠️ Thiết bị hoặc trình duyệt này không hỗ trợ Push API. Hãy đảm bảo bạn đã cài đặt ứng dụng vào màn hình chính (Add to Home Screen) trên iOS/Android.';
+        return '⚠️ Trình duyệt hiện tại không hỗ trợ thông báo Web. Vui lòng mở địa chỉ chat.bonix.site bằng Google Chrome, Microsoft Edge (Android/PC) hoặc Safari (iPhone).';
       case 'denied':
-        return '❌ Quyền thông báo đang bị từ chối. Hãy vào Cài đặt điện thoại -> Thông báo -> ChatTikovia để bật lại "Cho phép thông báo" và "Âm thanh".';
+        return '❌ Quyền thông báo đang bị từ chối. Hãy vào Cài đặt điện thoại -> Thông báo -> ChatTikovia (hoặc Chrome) để bật lại "Cho phép thông báo" và "Âm thanh".';
       case 'granted':
         return '✅ Thiết bị này đã đăng ký nhận thông báo đẩy thành công. Bạn sẽ nhận được chuông/rung khi có tin nhắn, công việc, nhắc hẹn và cuộc gọi mới kể cả khi đóng ứng dụng.';
       case 'prompt':
@@ -460,10 +484,14 @@ export default function ProfileView({
                           style={styles.enablePushBtn}
                           className="btn-interactive"
                         >
-                          {pushStatus === 'granted' ? 'Đồng bộ lại' : 'Bật thông báo'}
+                          {pushStatus === 'granted' || pushStatus === 'local-only'
+                            ? 'Đồng bộ lại'
+                            : pushStatus === 'in-app-browser' || pushStatus === 'android-browser'
+                              ? '🚀 Mở bằng Chrome'
+                              : 'Bật thông báo'}
                         </button>
                       )}
-                      {pushStatus === 'granted' && onTestPush && (
+                      {(pushStatus === 'granted' || pushStatus === 'local-only') && onTestPush && (
                         <button
                           type="button"
                           onClick={onTestPush}

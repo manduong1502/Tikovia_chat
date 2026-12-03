@@ -112,6 +112,7 @@ export default function App() {
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
+    document.documentElement.style.colorScheme = theme === 'light' ? 'light' : 'dark';
     localStorage.setItem('theme', theme);
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
@@ -481,6 +482,22 @@ export default function App() {
             : null,
           true
         );
+
+        // Dự phòng cho máy Android nội địa (chế độ local-only khi Google FCM bị chặn nhưng tab đang chạy nền):
+        // tự bật thông báo hệ thống qua Service Worker khi màn hình ẩn
+        if (
+          document.visibilityState === 'hidden' &&
+          localStorage.getItem('chat_local_notif_only') === 'true' &&
+          'serviceWorker' in navigator &&
+          navigator.serviceWorker.controller
+        ) {
+          navigator.serviceWorker.controller.postMessage({
+            type: 'SHOW_LOCAL_NOTIFICATION',
+            title: senderTitle,
+            body: previewBody,
+            conversationId: newMessage.conversationId
+          });
+        }
       }
 
       // Cập nhật danh sách hội thoại ngay tại chỗ (tránh bão HTTP request)
@@ -1485,7 +1502,7 @@ const styles = {
     height: 'var(--app-height, 100dvh)',
     width: '100%',
     position: 'fixed',
-    top: 0,
+    top: 'var(--app-offset-top, 0px)',
     left: 0,
     right: 0,
     paddingTop: 'env(safe-area-inset-top, 0px)',

@@ -1,7 +1,7 @@
-// Đồng bộ chính xác chiều cao khung nhìn (Viewport) trên iPhone (Dynamic Island / Tai thỏ / Home Indicator) & Android.
-// Xử lý triệt để 2 lỗi kinh điển của iOS Standalone PWA (black-translucent + viewport-fit=cover):
-// 1. Khi bàn phím đóng: WebKit trừ nhầm safe-area khỏi innerHeight/100dvh để lại dải đen trống ở đáy màn hình.
-// 2. Khi mở/đóng bàn phím ảo: WebKit tự đẩy cuộn gốc tọa độ (0, 0) lên trên làm lệch toàn bộ giao diện.
+// Đồng bộ chính xác chiều cao & vị trí khung nhìn (Viewport) trên mọi điện thoại:
+// - iPhone (Dynamic Island / Tai thỏ / Home Indicator, iOS Standalone PWA)
+// - Android (bao gồm cả Xiaomi HyperOS / Redmi K-series nội địa, Mi Browser, Zalo WebView, Samsung, Oppo)
+// Đảm bảo khi bật bàn phím ảo, thanh nhập tin nhắn LUÔN nằm ngay trên bàn phím, không bao giờ bị che khuất.
 
 let isInitialized = false;
 
@@ -22,24 +22,26 @@ export function initMobileViewportFix() {
 
   const updateViewport = () => {
     const vv = window.visualViewport;
-    const vvHeight = vv ? vv.height : window.innerHeight;
-    const isPortrait = window.innerHeight >= window.innerWidth;
+    const innerH = window.innerHeight || 0;
+    const vvHeight = vv && vv.height > 0 ? Math.min(vv.height, innerH || vv.height) : innerH;
+    // Trên một số trình duyệt Android (Mi Browser, Zalo WebView), khi mở bàn phím trình duyệt trượt offsetTop xuống thay vì co innerHeight
+    const vvOffsetTop = !isIOS && vv && vv.offsetTop > 0 ? vv.offsetTop : 0;
 
+    const isPortrait = innerH >= (window.innerWidth || 0);
     const screenW = window.screen?.width || 0;
     const screenH = window.screen?.height || 0;
     const physicalScreenHeight = isPortrait ? Math.max(screenW, screenH) : Math.min(screenW, screenH);
     const physicalScreenWidth = isPortrait ? Math.min(screenW, screenH) : Math.max(screenW, screenH);
 
-    const isFullWidthWindow = physicalScreenWidth > 0 && Math.abs(physicalScreenWidth - window.innerWidth) <= 24;
+    const isFullWidthWindow = physicalScreenWidth > 0 && Math.abs(physicalScreenWidth - window.innerWidth) <= 32;
     const heightDiff = physicalScreenHeight > 0 ? physicalScreenHeight - vvHeight : 0;
-    const isKeyboardOpen = isFullWidthWindow && heightDiff > 115;
+    const isKeyboardOpen = (isFullWidthWindow && heightDiff > 115) || (vv && innerH - vv.height > 90);
 
-    root.classList.toggle('keyboard-open', isKeyboardOpen);
+    root.classList.toggle('keyboard-open', Boolean(isKeyboardOpen));
 
     let targetHeight = vvHeight;
     // Trên iPhone chạy chế độ ứng dụng màn hình chính (Standalone PWA):
-    // khi bàn phím đang đóng, lấp đầy đúng chiều cao màn hình vật lý CSS (ví dụ 852px trên iPhone 15 Pro)
-    // để không bao giờ bị hở dải đen ở cạnh dưới.
+    // khi bàn phím đang đóng, lấp đầy đúng chiều cao màn hình vật lý CSS để không bị hở dải đen ở đáy.
     if (
       isIOS &&
       checkStandalone() &&
@@ -54,6 +56,7 @@ export function initMobileViewportFix() {
     if (targetHeight > 0) {
       root.style.setProperty('--app-height', `${Math.round(targetHeight)}px`);
     }
+    root.style.setProperty('--app-offset-top', `${Math.round(vvOffsetTop)}px`);
 
     if (isIOS && (window.scrollY !== 0 || window.scrollX !== 0)) {
       window.scrollTo(0, 0);
@@ -77,13 +80,24 @@ export function initMobileViewportFix() {
       updateViewport();
     }
   });
+  // Bắt trọn quá trình trượt bàn phím ảo của Android (HyperOS / Sogou / Gboard) khi bấm vào ô nhập
+  document.addEventListener(
+    'focusin',
+    () => {
+      setTimeout(updateViewport, 60);
+      setTimeout(updateViewport, 180);
+      setTimeout(updateViewport, 380);
+    },
+    true
+  );
   document.addEventListener(
     'focusout',
     () => {
       setTimeout(() => {
         if (isIOS) window.scrollTo(0, 0);
         updateViewport();
-      }, 60);
+      }, 80);
+      setTimeout(updateViewport, 280);
     },
     true
   );
