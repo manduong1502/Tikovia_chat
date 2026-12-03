@@ -203,6 +203,7 @@ export default function App() {
   // === Push Notification Hook ===
   const {
     pushStatus,
+    pushDiagnostic,
     dismissedPushBanner,
     checkPushNotificationStatus,
     handleEnablePushNotifications,
@@ -1472,6 +1473,7 @@ export default function App() {
               }
             }}
             pushStatus={pushStatus}
+            pushDiagnostic={pushDiagnostic}
             onEnablePush={handleEnablePushNotifications}
             onTestPush={handleTestPushNotification}
             mobileActiveView={mobileActiveView}

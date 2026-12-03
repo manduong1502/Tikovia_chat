@@ -8,6 +8,7 @@ export default function ProfileView({
   onClose, 
   onProfileUpdate, 
   pushStatus, 
+  pushDiagnostic,
   onEnablePush,
   onTestPush,
   mobileActiveView,
@@ -511,6 +512,11 @@ export default function ProfileView({
                   <p style={styles.notificationHelpText}>
                     {getHelpText(pushStatus)}
                   </p>
+                  {pushDiagnostic && pushStatus !== 'granted' && (
+                    <p style={{ ...styles.notificationHelpText, fontSize: '0.7rem', opacity: 0.75, marginTop: '4px' }}>
+                      Chẩn đoán thiết bị: {pushDiagnostic}
+                    </p>
+                  )}
                 </div>
               </div>
             )}

@@ -86,6 +86,7 @@ function classifyUnsupportedEnvironment() {
 
 export default function usePushNotification(token, socket) {
   const [pushStatus, setPushStatus] = useState('prompt');
+  const [pushDiagnostic, setPushDiagnostic] = useState('');
   const [dismissedPushBanner, setDismissedPushBanner] = useState(
     () => localStorage.getItem('chat_dismissed_push_banner') === 'true'
   );
@@ -154,7 +155,9 @@ export default function usePushNotification(token, socket) {
       const hasPushMgr = typeof window !== 'undefined' && 'PushManager' in window;
 
       if (!hasSW || !hasNotif || !hasPushMgr) {
-        // Nếu trình duyệt vẫn hỗ trợ Notification cục bộ dù không có PushManager (một số trình duyệt Android nội địa)
+        const diag = `SW:${hasSW ? 'OK' : 'Không'} | Notif:${hasNotif ? 'OK' : 'Không'} | PushMgr:${hasPushMgr ? 'OK' : 'Không'} | PWA:${isStandalonePWA() ? 'Có' : 'Không'}`;
+        setPushDiagnostic(diag);
+        // Nếu trình duyệt vẫn hỗ trợ Notification cục bộ dù không có PushManager (ví dụ Chrome ẩn danh / hồ sơ phụ / ROM cắt GMS)
         if (hasNotif && Notification.permission === 'granted') {
           localStorage.setItem('chat_local_notif_only', 'true');
           setPushStatus('local-only');
@@ -165,7 +168,7 @@ export default function usePushNotification(token, socket) {
         return {
           success: false,
           envStatus,
-          error: 'Trình duyệt hiện tại không hỗ trợ API thông báo đẩy nền.'
+          error: `Trình duyệt hiện tại tắt API thông báo đẩy (${diag}).`
         };
       }
 
@@ -201,20 +204,30 @@ export default function usePushNotification(token, socket) {
 
         if (!subscription) {
           currentStep = 'Tạo token đăng ký (Apple APNs / Google FCM)';
-          try {
-            subscription = await registration.pushManager.subscribe({
-              userVisibleOnly: true,
-              applicationServerKey: expectedKeyBytes
-            });
-          } catch (subErr) {
-            await new Promise((r) => setTimeout(r, 350));
-            subscription = await registration.pushManager.subscribe({
-              userVisibleOnly: true,
-              applicationServerKey: expectedKeyBytes
-            });
+          // Trên Xiaomi HyperOS 2/3 (như Redmi K90 Pro Max), tiến trình Dịch vụ của Google Play (GMS) hay bị hệ thống đóng băng ngầm,
+          // cần 1–3 giây để thức dậy và kết nối máy chủ FCM ở lần gọi đầu tiên -> thử tối đa 4 lần với quãng nghỉ tăng dần.
+          const retryDelays = [0, 500, 1300, 2200];
+          let lastSubError = null;
+          for (let attempt = 0; attempt < retryDelays.length; attempt++) {
+            if (retryDelays[attempt] > 0) {
+              await new Promise((r) => setTimeout(r, retryDelays[attempt]));
+            }
+            try {
+              subscription = await registration.pushManager.subscribe({
+                userVisibleOnly: true,
+                applicationServerKey: expectedKeyBytes
+              });
+              if (subscription) break;
+            } catch (subErr) {
+              lastSubError = subErr;
+            }
+          }
+          if (!subscription && lastSubError) {
+            throw lastSubError;
           }
         }
 
+        setPushDiagnostic('');
         currentStep = 'Lưu và đồng bộ token lên máy chủ';
         localStorage.setItem('chat_push_subscription', JSON.stringify(subscription));
         localStorage.setItem('chat_vapid_public_key', publicKey);
@@ -222,15 +235,16 @@ export default function usePushNotification(token, socket) {
         return await syncSubscriptionToServer(subscription, activeToken);
       } catch (e) {
         console.error('Lỗi thiết lập thông báo đẩy:', e);
-        // Trường hợp máy Android xách tay nội địa (ví dụ Redmi K-series) đã cấp quyền Notification trên Chrome
-        // nhưng tắt "Dịch vụ Google cơ bản" làm FCM trả lỗi push service error -> kích hoạt chế độ thông báo trực tiếp!
+        setPushDiagnostic(`${currentStep}: ${e?.message || 'Lỗi không xác định'}`);
+        // Trường hợp máy Android xách tay nội địa (ví dụ Redmi K90 Pro Max) đã cấp quyền Notification trên Chrome
+        // nhưng Dịch vụ của Google Play (GMS) bị đóng băng / tắt chạy nền làm FCM trả lỗi push service error -> vẫn bật thông báo trực tiếp!
         if (hasNotif && Notification.permission === 'granted') {
           localStorage.setItem('chat_local_notif_only', 'true');
           setPushStatus('local-only');
           return {
             success: true,
             localOnly: true,
-            fcmWarning: e?.message || 'Google FCM bị chặn trên ROM nội địa'
+            fcmWarning: e?.message || 'Google FCM đang ngủ sâu trên máy'
           };
         }
         setPushStatus('prompt');
@@ -262,6 +276,9 @@ export default function usePushNotification(token, socket) {
     const hasPushMgr = 'PushManager' in window;
 
     if (!hasSW || !hasNotif || !hasPushMgr) {
+      setPushDiagnostic(
+        `SW:${hasSW ? 'OK' : 'Không'} | Notif:${hasNotif ? 'OK' : 'Không'} | PushMgr:${hasPushMgr ? 'OK' : 'Không'} | PWA:${isStandalonePWA() ? 'Có' : 'Không'}`
+      );
       if (hasNotif && Notification.permission === 'granted') {
         setPushStatus('local-only');
         return;
@@ -451,6 +468,7 @@ export default function usePushNotification(token, socket) {
 
   return {
     pushStatus,
+    pushDiagnostic,
     dismissedPushBanner,
     checkPushNotificationStatus,
     subscribeUserToPush,

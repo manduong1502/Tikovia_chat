@@ -54,7 +54,14 @@ export function initMobileViewportFix() {
     }
 
     if (targetHeight > 0) {
-      root.style.setProperty('--app-height', `${Math.round(targetHeight)}px`);
+      if (isIOS) {
+        root.style.setProperty('--app-height', `${Math.round(targetHeight)}px`);
+      } else {
+        // Trên Android 15/16 (đặc biệt HyperOS 3 trên Redmi K90 Pro Max chạy WebAPK tràn viền Edge-to-Edge):
+        // visualViewport.height đôi khi đứng yên khi mở bàn phím trong khi 100dvh (nhờ interactive-widget=resizes-content) tự co lại,
+        // hoặc ngược lại. Dùng min(100dvh, targetHeight) đảm bảo khung chat LUÔN lấy chiều cao nhỏ hơn để nâng ô nhập lên trên bàn phím!
+        root.style.setProperty('--app-height', `min(100dvh, ${Math.round(targetHeight)}px)`);
+      }
     }
     root.style.setProperty('--app-offset-top', `${Math.round(vvOffsetTop)}px`);
 
