@@ -147,11 +147,31 @@ export default function App() {
     return false;
   }, []);
 
-  const triggerSoundAndToast = useCallback((toastData, playSound = true) => {
+  const triggerSoundAndToast = useCallback((toastData, playSound = true, fallbackNotification = null) => {
     const now = Date.now();
-    if (playSound && now - lastChimeTimeRef.current > 1200) {
+    if (playSound && now - lastChimeTimeRef.current > 900) {
       lastChimeTimeRef.current = now;
-      playNotificationChime();
+      playNotificationChime().then((playedInPage) => {
+        // Nếu trang vừa mở/tải lại mà người dùng chưa chạm màn hình khiến Autoplay khoá âm thanh trong trang,
+        // nhờ Service Worker bật thông báo hệ thống để hệ điều hành phát tiếng chuông thay thế ngay lập tức!
+        if (
+          !playedInPage &&
+          fallbackNotification?.title &&
+          typeof window !== 'undefined' &&
+          'Notification' in window &&
+          Notification.permission === 'granted' &&
+          'serviceWorker' in navigator &&
+          navigator.serviceWorker.controller
+        ) {
+          navigator.serviceWorker.controller.postMessage({
+            type: 'SHOW_LOCAL_NOTIFICATION',
+            title: fallbackNotification.title,
+            body: fallbackNotification.body,
+            conversationId: fallbackNotification.conversationId,
+            messageId: fallbackNotification.messageId || null
+          });
+        }
+      });
     }
     if (toastData) {
       setInAppToast(toastData);
@@ -473,16 +493,14 @@ export default function App() {
         else if (newMessage.type === 'task') previewBody = `📋 Công việc: ${newMessage.content || ''}`;
         else if (newMessage.type === 'reminder') previewBody = `⏰ Nhắc hẹn: ${newMessage.content || ''}`;
 
-        triggerSoundAndToast(
-          !isViewingThisConv
-            ? {
-                title: senderTitle,
-                body: previewBody,
-                conversationId: newMessage.conversationId
-              }
-            : null,
-          true
-        );
+        const notifInfo = {
+          title: senderTitle,
+          body: previewBody,
+          conversationId: newMessage.conversationId,
+          messageId: newMessage.id
+        };
+
+        triggerSoundAndToast(!isViewingThisConv ? notifInfo : null, true, notifInfo);
 
         // Dự phòng cho máy Android nội địa (chế độ local-only khi Google FCM bị chặn nhưng tab đang chạy nền):
         // tự bật thông báo hệ thống qua Service Worker khi màn hình ẩn

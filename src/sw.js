@@ -19,6 +19,11 @@ const APP_ICON = '/pwa-192x192.png';
 const NAV_INTENT_CACHE = 'chattikovia-nav-intent-v1';
 const NAV_INTENT_KEY = '/__open_conversation__';
 
+// Theo dõi các cửa sổ ứng dụng đã mở khóa âm thanh thành công (đã có cử chỉ chạm).
+// Nếu cửa sổ vừa mở lên mà người dùng chưa chạm vào màn hình (trình duyệt chặn tự phát âm trong trang),
+// Service Worker sẽ chủ động hiển thị thông báo hệ thống để điện thoại/máy tính VẪN PHÁT TIẾNG CHUÔNG 100%!
+const audioUnlockedClientIds = new Set();
+
 // iOS / Safari không hỗ trợ actions/vibrate/requireInteraction và không gộp theo tag như Android
 function isAppleWebKitPush() {
   const ua = (self.navigator && self.navigator.userAgent) || '';
@@ -111,7 +116,7 @@ async function handlePushPayload(data) {
       if (!isDirectMatch) continue;
 
       // Nếu thông báo gộp trên Android còn các tin chưa đọc khác trong cùng phòng chat -> giữ lại các tin còn lại
-      if (!apple && n.tag === `conv-${pushConvId}` && ids.length > 1 && messageId) {
+      if (!apple && pushConvId && nData.conversationId === pushConvId && ids.length > 1 && messageId) {
         const idx = ids.indexOf(messageId);
         const nextIds = ids.filter((id) => id !== messageId);
         // lines chỉ giữ tối đa 5 dòng cuối tương ứng với đuôi của ids
@@ -127,7 +132,7 @@ async function handlePushPayload(data) {
             body: nextCount > 1 ? nextLines.join('\n') : nextLines[nextLines.length - 1],
             icon: APP_ICON,
             badge: STATUS_BAR_BADGE,
-            tag: `conv-${pushConvId}`,
+            tag: `conv-${pushConvId}-${Date.now()}`,
             silent: true,
             renotify: false,
             data: {
@@ -223,16 +228,16 @@ async function handlePushPayload(data) {
   const isChatMessage = msgType === 'message' && Boolean(pushConvId) && !isCall;
   const shouldGroup = isChatMessage && !data.isMention && !apple;
 
-  // Android / máy tính: nếu người dùng ĐANG mở ứng dụng trên màn hình, chỉ báo trong app (chuông + banner nội bộ),
-  // không bật thêm thông báo hệ thống để tránh kêu 2 lần. iOS vẫn luôn hiển thị (bắt buộc theo quy định WebKit).
+  // Android / máy tính: chỉ nhường cho trang tự phát chuông khi cửa sổ ĐANG hiển thị trước mặt VÀ đã mở khoá âm thanh thành công.
+  // Nếu người dùng vừa mở/tải lại trang mà chưa chạm màn hình (Autoplay bị trình duyệt khoá), Service Worker vẫn bật thông báo hệ thống để phát chuông!
   if (!apple && !isCall && data.tag !== 'device-test') {
     const windowClients = await clients
       .matchAll({ type: 'window', includeUncontrolled: true })
       .catch(() => []);
-    const hasFocusedVisibleClient = windowClients.some(
-      (c) => c.focused === true && c.visibilityState === 'visible'
+    const hasActiveSoundCapableClient = windowClients.some(
+      (c) => c.focused === true && c.visibilityState === 'visible' && audioUnlockedClientIds.has(c.id)
     );
-    if (hasFocusedVisibleClient) {
+    if (hasActiveSoundCapableClient) {
       await notifyOpenClients(data);
       return;
     }
@@ -246,16 +251,31 @@ async function handlePushPayload(data) {
   let groupedCount = 1;
 
   if (isCall) {
-    // Trên iPhone: luôn dùng tag riêng cho mỗi cuộc gọi để APNs bật banner + phát tiếng chuông hệ thống 100%
-    notificationTag = apple ? `incoming-call-${data.timestamp || Date.now()}` : 'incoming-call';
+    notificationTag = apple ? `incoming-call-${data.timestamp || Date.now()}` : `incoming-call-${Date.now()}`;
   } else if (data.tag === 'device-test') {
     notificationTag = `device-test-${Date.now()}`;
   } else if (shouldGroup) {
-    // Gộp các tin nhắn chưa đọc của cùng 1 cuộc trò chuyện vào 1 thông báo (hiển thị tối đa 5 dòng gần nhất)
-    notificationTag = `conv-${pushConvId}`;
+    // Gộp các tin nhắn chưa đọc của cùng 1 cuộc trò chuyện vào 1 thẻ thông báo gọn gàng,
+    // NHƯNG đóng thẻ cũ rồi đăng thẻ mới với tag mới (conv-id-timestamp) để Android 15/16/17 & Xiaomi HyperOS
+    // LUÔN phát tiếng chuông cho mỗi tin nhắn mới (tránh bị hệ điều hành coi là cập nhật ngầm không phát tiếng!)
     const line = data.groupName && data.senderName ? `${data.senderName}: ${finalBody}` : finalBody;
-    const existing = await self.registration.getNotifications({ tag: notificationTag }).catch(() => []);
-    const prev = existing[0]?.data || {};
+    const allExisting = await self.registration.getNotifications().catch(() => []);
+    const convExisting = allExisting.filter(
+      (n) => n.data?.conversationId === pushConvId && n.data?.type === 'message'
+    );
+    // Nếu thông báo của đúng messageId này vừa được SHOW_LOCAL_NOTIFICATION bật trước đó vài chục ms thì bỏ qua tránh kêu 2 lần
+    if (
+      messageId &&
+      convExisting.some(
+        (n) =>
+          n.data?.messageId === messageId ||
+          (Array.isArray(n.data?.messageIds) && n.data.messageIds.includes(messageId))
+      )
+    ) {
+      await notifyOpenClients(data);
+      return;
+    }
+    const prev = convExisting[convExisting.length - 1]?.data || {};
     groupedCount = (Number(prev.count) || 0) + 1;
     groupedLines = [...(Array.isArray(prev.lines) ? prev.lines : []), line].slice(-5);
     groupedMessageIds = [...(Array.isArray(prev.messageIds) ? prev.messageIds : []), messageId]
@@ -264,8 +284,10 @@ async function handlePushPayload(data) {
     const baseTitle = data.groupName || data.senderName || title;
     finalTitle = groupedCount > 1 ? `${baseTitle} (${groupedCount} tin nhắn mới)` : title;
     finalBody = groupedCount > 1 ? groupedLines.join('\n') : finalBody;
+
+    convExisting.forEach((n) => n.close());
+    notificationTag = `conv-${pushConvId}-${Date.now()}`;
   } else {
-    // iOS: mỗi tin nhắn 1 tag riêng để APNs luôn bật banner + phát âm thanh
     notificationTag = `msg-${messageId || data.timestamp || Date.now()}`;
   }
 
@@ -374,6 +396,12 @@ self.addEventListener('pushsubscriptionchange', (event) => {
 
 // Dọn dẹp các thông báo cũ trên thanh trạng thái điện thoại khi người dùng mở xem cuộc trò chuyện hoặc khi tin nhắn bị thu hồi
 self.addEventListener('message', (event) => {
+  if (event.data?.type === 'CLIENT_AUDIO_UNLOCKED') {
+    if (event.source && event.source.id) {
+      audioUnlockedClientIds.add(event.source.id);
+    }
+    return;
+  }
   if (event.data?.type === 'CLEAR_CONVERSATION_NOTIFICATIONS') {
     const targetConvId = event.data.conversationId;
     const task = self.registration
@@ -405,18 +433,23 @@ self.addEventListener('message', (event) => {
       .catch(() => {});
     if (event.waitUntil) event.waitUntil(task);
   } else if (event.data?.type === 'SHOW_LOCAL_NOTIFICATION' && event.data.title) {
-    const { title, body, conversationId, tag } = event.data;
+    const { title, body, conversationId, messageId, tag } = event.data;
     const task = self.registration
       .showNotification(title, {
         body: body || 'Bạn có tin nhắn mới',
         icon: APP_ICON,
         badge: STATUS_BAR_BADGE,
-        tag: tag || (conversationId ? `local-conv-${conversationId}` : `local-${Date.now()}`),
+        tag: tag || `local-${conversationId || 'msg'}-${Date.now()}`,
+        silent: false,
         renotify: true,
         vibrate: [220, 100, 220],
         data: {
           url: '/',
           conversationId: conversationId || null,
+          messageId: messageId || null,
+          messageIds: messageId ? [messageId] : [],
+          lines: body ? [body] : [],
+          count: 1,
           type: 'message'
         }
       })
