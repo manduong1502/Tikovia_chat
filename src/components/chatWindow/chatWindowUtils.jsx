@@ -18,6 +18,18 @@ export const getFileUrl = (content) => {
   return '';
 };
 
+// Tạo URL tải tệp đính kèm có gắn tên tệp gốc (?name=...) để máy chủ trả về Content-Disposition đúng tên gốc trên mọi trình duyệt (kể cả Cross-Origin)
+export const getDownloadFileUrl = (content, fileName) => {
+  const baseFileUrl = getFileUrl(content);
+  if (!baseFileUrl) return '';
+  const cleanName = typeof fileName === 'string' ? fileName.trim() : '';
+  if (!cleanName || !baseFileUrl.includes('/api/uploads/')) {
+    return baseFileUrl;
+  }
+  const separator = baseFileUrl.includes('?') ? '&' : '?';
+  return `${baseFileUrl}${separator}name=${encodeURIComponent(cleanName)}`;
+};
+
 // Hàm tạo hiệu ứng bùng nổ tim/like (Particle reaction burst)
 export const spawnReactionBurst = (emoji, x, y) => {
   const container = document.createElement('div');

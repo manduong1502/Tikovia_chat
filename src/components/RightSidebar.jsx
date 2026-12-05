@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { FiX, FiEdit3, FiSearch, FiImage, FiFileText, FiLink, FiDownload, FiChevronLeft, FiUser, FiBell, FiCheckSquare, FiClock } from 'react-icons/fi';
 import Avatar from './Avatar';
+import { getDownloadFileUrl } from './chatWindow/chatWindowUtils';
 
 // Hàm nhóm công việc theo ngày tạo
 const groupTasksByDate = (tasksList) => {
@@ -910,7 +911,15 @@ export default function RightSidebar({
                             : '0 KB'}
                         </span>
                       </div>
-                      <a href={getFileUrl(file.url)} download style={styles.fileDownload} className="btn-interactive">
+                      <a
+                        href={getDownloadFileUrl(file.url, file.name)}
+                        download={file.name}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={styles.fileDownload}
+                        className="btn-interactive"
+                        title={`Tải xuống ${file.name}`}
+                      >
                         <FiDownload size={16} />
                       </a>
                     </div>

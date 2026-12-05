@@ -4,6 +4,7 @@ import VoiceMessagePlayer from './VoiceMessagePlayer';
 import { styles } from './chatWindowStyles';
 import {
   formatMessageTextHtml,
+  getDownloadFileUrl,
   getFileIcon,
   getFileUrl,
   getImageDisplaySize,
@@ -231,10 +232,10 @@ function MessageContent({ msg, isMe, userId, actions }) {
               </button>
             )}
             <a 
-              href={getFileUrl(msg.content)} 
+              href={getDownloadFileUrl(msg.content, cleanFileName)} 
               download={cleanFileName}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
               style={{
                 width: '30px',
                 height: '30px',
