@@ -40,6 +40,7 @@ export default function useVoiceRecorder(handleFileUpload) {
             navigator.audioSession.type = 'play-and-record';
           }
         } catch (e) {}
+        await new Promise((r) => setTimeout(r, 80));
         stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       }
       streamRef.current = stream;

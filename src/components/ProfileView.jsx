@@ -517,6 +517,55 @@ export default function ProfileView({
                       Chẩn đoán thiết bị: {pushDiagnostic}
                     </p>
                   )}
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: '8px',
+                      marginTop: '10px',
+                      paddingTop: '10px',
+                      borderTop: '1px dashed var(--border-color)'
+                    }}
+                  >
+                    <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                      Phiên bản ứng dụng: <strong style={{ color: 'var(--text-primary)' }}>v2.5</strong>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          if ('serviceWorker' in navigator) {
+                            const regs = await navigator.serviceWorker.getRegistrations();
+                            await Promise.all(regs.map((r) => r.update().catch(() => {})));
+                          }
+                          if ('caches' in window) {
+                            const keys = await caches.keys();
+                            await Promise.all(
+                              keys
+                                .filter((k) => k.startsWith('workbox-precache'))
+                                .map((k) => caches.delete(k).catch(() => {}))
+                            );
+                          }
+                        } catch (e) {}
+                        window.location.replace(`/?v=${Date.now()}`);
+                      }}
+                      style={{
+                        padding: '6px 12px',
+                        fontSize: '0.74rem',
+                        fontWeight: '600',
+                        borderRadius: '10px',
+                        border: '1px solid var(--border-color)',
+                        background: 'rgba(255,255,255,0.05)',
+                        color: 'var(--text-primary)',
+                        cursor: 'pointer'
+                      }}
+                      className="btn-interactive"
+                    >
+                      🔄 Cập nhật bản mới nhất
+                    </button>
+                  </div>
                 </div>
               </div>
             )}

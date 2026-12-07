@@ -55,8 +55,8 @@ function formatMediaPermissionError(err, isVideo) {
 }
 
 async function acquireUserMedia(isVideo) {
-  // Bắt buộc chuyển AudioSession sang 'play-and-record' TRƯỚC khi gọi getUserMedia trên iOS WebKit
-  // để hệ thống hiện popup xin quyền Micro/Camera thay vì báo lỗi "AudioSession category is not compatible with audio capture"
+  // Dừng mọi luồng phát chuông và chuyển AudioSession sang 'play-and-record' TRƯỚC khi gọi getUserMedia trên iOS WebKit
+  stopCallRingtone();
   setVoiceCallAudioMode(true);
 
   const preferredConstraints = {
@@ -77,13 +77,14 @@ async function acquireUserMedia(isVideo) {
   try {
     return await navigator.mediaDevices.getUserMedia(preferredConstraints);
   } catch (firstErr) {
-    // Nếu iOS WebKit vừa chuyển trạng thái AudioSession chậm vài ms, đặt lại về 'auto' -> 'play-and-record' rồi gọi lại
+    // Dự phòng trên iOS 17/18+: chờ 80ms để tiến trình GPUProcess của WebKit đồng bộ xong AVAudioSession rồi thử lại với ràng buộc tối giản
     try {
       if (typeof navigator !== 'undefined' && navigator.audioSession) {
         navigator.audioSession.type = 'auto';
         navigator.audioSession.type = 'play-and-record';
       }
     } catch (e) {}
+    await new Promise((r) => setTimeout(r, 80));
 
     return await navigator.mediaDevices.getUserMedia({
       audio: true,
@@ -288,7 +289,13 @@ export default function VideoCall({
       }, 4800);
     } else if (callState === 'calling') {
       clearIncomingCallSystemNotifications();
-      startCallRingtone(false);
+      // Chỉ phát âm chờ 425Hz SAU KHI đã mở Micro thành công (Boolean(localStream)),
+      // tránh tạo luồng phát AudioContext tranh chấp phần cứng trước khi getUserMedia chạy trên iPhone!
+      if (localStream) {
+        startCallRingtone(false);
+      } else {
+        stopCallRingtone();
+      }
     } else {
       clearIncomingCallSystemNotifications();
       stopCallRingtone();
@@ -297,7 +304,7 @@ export default function VideoCall({
       if (bgNotifyInterval) clearInterval(bgNotifyInterval);
       stopCallRingtone();
     };
-  }, [callState, clearIncomingCallSystemNotifications, postIncomingCallSystemNotification]);
+  }, [callState, localStream, clearIncomingCallSystemNotifications, postIncomingCallSystemNotification]);
 
   // Tự động hủy cuộc gọi nếu không bắt máy sau 45 giây
   useEffect(() => {

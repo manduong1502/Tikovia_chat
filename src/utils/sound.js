@@ -2,7 +2,9 @@
 // Đảm bảo:
 // 1. Tách riêng thẻ warmupAudio (mở khóa quyền phát) và chimeAudio (phát tiếng chuông WAV PCM âm lượng 100%) để không bao giờ tự cắt tiếng.
 // 2. Không bao giờ chờ treo trên AudioContext.resume() khi chưa có cử chỉ chạm; trả về trạng thái phát thật (true/false) để Service Worker hỗ trợ phát chuông hệ thống khi cần.
-// 3. Kết hợp navigator.audioSession (iOS 16.4+) cho chuông ('playback') và gọi thoại WebRTC ('play-and-record').
+// 3. TUYỆT ĐỐI KHÔNG BAO GIỜ gán navigator.audioSession.type = 'playback' hay 'ambient' trên iOS WebKit,
+//    vì GPUProcess của iOS sẽ khóa cứng AVAudioSession ở chế độ chỉ phát và chặn getUserMedia() với lỗi
+//    "AudioSession category is not compatible with audio capture". Luôn giữ 'auto' (hoặc 'play-and-record' khi thu âm/gọi).
 
 let sharedAudioCtx = null;
 let wavDataUri = null;
@@ -14,17 +16,9 @@ let isUserAudioUnlocked = false;
 let callRingtoneInterval = null;
 let isVoiceCallActive = false;
 let isVoiceRecordActive = false;
-let playbackResetTimer = null;
 
 function isCaptureActive() {
   return isVoiceCallActive || isVoiceRecordActive;
-}
-
-function clearPlaybackResetTimer() {
-  if (playbackResetTimer) {
-    clearTimeout(playbackResetTimer);
-    playbackResetTimer = null;
-  }
 }
 
 function isIOS() {
@@ -44,19 +38,16 @@ function applyAudioSessionType(type) {
 }
 
 /**
- * Tạm thời bật 'playback' khi đổ chuông tin nhắn (để phát loa rõ trên iPhone),
- * sau đó trả ngay về 'auto' để KHÔNG BAO GIỜ khoá quyền thu âm getUserMedia trên iOS WebKit.
+ * Dừng mọi luồng phát chuông đang chạy để nhường sạch phần cứng âm thanh cho getUserMedia trên iOS GPUProcess
  */
-function pulsePlaybackAudioSession(durationMs = 750) {
-  if (isCaptureActive()) return;
-  clearPlaybackResetTimer();
-  applyAudioSessionType('playback');
-  playbackResetTimer = setTimeout(() => {
-    playbackResetTimer = null;
-    if (!isCaptureActive()) {
-      applyAudioSessionType('auto');
-    }
-  }, durationMs);
+export function pauseAllChimePlayback() {
+  try {
+    chimeAudioPool.forEach((a) => {
+      try {
+        if (!a.paused) a.pause();
+      } catch (e) {}
+    });
+  } catch (e) {}
 }
 
 function notifyServiceWorkerAudioUnlocked() {
@@ -72,28 +63,27 @@ export function isAudioUnlocked() {
 }
 
 /**
- * Chuyển chế độ âm thanh phần cứng trên iOS TRƯỚC khi gọi getUserMedia cho cuộc gọi WebRTC
- * (Tránh lỗi WebKit: "AudioSession category is not compatible with audio capture")
+ * Đảm bảo AudioSession trên iOS tương thích thu âm TRƯỚC khi gọi getUserMedia cho cuộc gọi WebRTC
  */
 export function setVoiceCallAudioMode(active) {
   isVoiceCallActive = Boolean(active);
-  clearPlaybackResetTimer();
-  if (isCaptureActive()) {
+  if (isVoiceCallActive) {
+    pauseAllChimePlayback();
     applyAudioSessionType('play-and-record');
-  } else {
+  } else if (!isCaptureActive()) {
     applyAudioSessionType('auto');
   }
 }
 
 /**
- * Chuyển chế độ âm thanh phần cứng trên iOS TRƯỚC khi thu âm tin nhắn thoại (Voice Message)
+ * Đảm bảo AudioSession trên iOS tương thích thu âm TRƯỚC khi thu âm tin nhắn thoại (Voice Message)
  */
 export function setVoiceRecordingAudioMode(active) {
   isVoiceRecordActive = Boolean(active);
-  clearPlaybackResetTimer();
-  if (isCaptureActive()) {
+  if (isVoiceRecordActive) {
+    pauseAllChimePlayback();
     applyAudioSessionType('play-and-record');
-  } else {
+  } else if (!isCaptureActive()) {
     applyAudioSessionType('auto');
   }
 }
@@ -244,21 +234,35 @@ export function initAudioUnlock() {
 
   ensureChimePool();
 
-  const unlockAndResume = () => {
+  const validActivationEvents = ['touchend', 'pointerup', 'click', 'keydown'];
+
+  const detachUnlockListeners = () => {
+    validActivationEvents.forEach((evt) =>
+      window.removeEventListener(evt, unlockAndResume, { capture: true })
+    );
+  };
+
+  function markUnlocked() {
+    if (!isUserAudioUnlocked) {
+      isUserAudioUnlocked = true;
+      notifyServiceWorkerAudioUnlocked();
+      detachUnlockListeners();
+    }
+  }
+
+  function unlockAndResume() {
     try {
-      // Giữ audioSession ở 'auto' khi chạm màn hình bình thường (nếu đang không gọi/ghi âm)
-      // Tuyệt đối không khóa cứng 'playback' tại đây vì sẽ chặn iOS hiện popup xin quyền Micro!
-      if (!isCaptureActive() && !callRingtoneInterval) {
-        applyAudioSessionType('auto');
+      // Nếu đang chuẩn bị gọi điện / ghi âm hoặc đã mở khoá xong từ trước thì không chạy warmup để tránh tranh chấp AudioSession trên iOS
+      if (isCaptureActive()) return;
+      if (isUserAudioUnlocked) {
+        detachUnlockListeners();
+        return;
       }
 
       const ctx = getOrCreateAudioContext();
       if (ctx) {
         if (ctx.state === 'running') {
-          if (!isUserAudioUnlocked) {
-            isUserAudioUnlocked = true;
-            notifyServiceWorkerAudioUnlocked();
-          }
+          markUnlocked();
         } else {
           ctx
             .resume()
@@ -269,18 +273,13 @@ export function initAudioUnlock() {
                 source.buffer = buffer;
                 source.connect(ctx.destination);
                 source.start(0);
-                if (!isUserAudioUnlocked) {
-                  isUserAudioUnlocked = true;
-                  notifyServiceWorkerAudioUnlocked();
-                }
+                markUnlocked();
               }
             })
             .catch(() => {});
         }
       }
 
-      // Dùng một đối tượng Audio câm RIÊNG BIỆT để mở khoá quyền Media trên iOS/Android
-      // (tuyệt đối không chạm vào chimeAudioPool đang dùng để phát tiếng chuông thật!)
       if (!isUserAudioUnlocked) {
         const warmupAudio = new Audio(getSilentWavDataUri());
         warmupAudio.playsInline = true;
@@ -289,17 +288,13 @@ export function initAudioUnlock() {
         if (p && typeof p.then === 'function') {
           p.then(() => {
             warmupAudio.pause();
-            if (!isUserAudioUnlocked) {
-              isUserAudioUnlocked = true;
-              notifyServiceWorkerAudioUnlocked();
-            }
+            markUnlocked();
           }).catch(() => {});
         }
       }
     } catch (e) {}
-  };
+  }
 
-  const validActivationEvents = ['touchend', 'pointerup', 'click', 'keydown'];
   validActivationEvents.forEach((evt) =>
     window.addEventListener(evt, unlockAndResume, { capture: true, passive: true })
   );
@@ -388,10 +383,7 @@ async function tryPlayHtmlChime() {
  */
 export async function playNotificationChime() {
   if (typeof window === 'undefined') return false;
-
-  if (!isCaptureActive()) {
-    pulsePlaybackAudioSession(750);
-  }
+  if (isCaptureActive()) return false;
 
   try {
     if ('vibrate' in navigator && (!navigator.userActivation || navigator.userActivation.hasBeenActive)) {
@@ -439,11 +431,6 @@ export async function playNotificationChime() {
 export function startCallRingtone(isIncoming = true, onAudioBlocked = null) {
   stopCallRingtone();
   if (typeof window === 'undefined') return;
-
-  if (isIncoming && !isCaptureActive()) {
-    clearPlaybackResetTimer();
-    applyAudioSessionType('playback');
-  }
 
   let reportedBlocked = false;
 
@@ -523,7 +510,6 @@ export function stopCallRingtone() {
     clearInterval(callRingtoneInterval);
     callRingtoneInterval = null;
   }
-  clearPlaybackResetTimer();
   if (!isCaptureActive()) {
     applyAudioSessionType('auto');
   }

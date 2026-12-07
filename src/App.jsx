@@ -36,11 +36,11 @@ export default function App() {
       r.update();
       let lastCheck = Date.now();
       const checkForUpdate = () => {
-        if (Date.now() - lastCheck < 5 * 60 * 1000) return;
+        if (Date.now() - lastCheck < 15 * 1000) return;
         lastCheck = Date.now();
         r.update().catch(() => {});
       };
-      setInterval(checkForUpdate, 30 * 60 * 1000);
+      setInterval(checkForUpdate, 15 * 60 * 1000);
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') checkForUpdate();
       });
@@ -53,13 +53,20 @@ export default function App() {
     }
   }, [needRefresh, updateServiceWorker]);
 
-  // Khi có phiên bản mới: KHÔNG tải lại ngay lúc người dùng đang gõ tin hoặc đang gọi điện.
-  // Chờ tới lúc ứng dụng bị ẩn (khoá màn hình / chuyển app) rồi mới tải lại trong nền.
+  // Khi có phiên bản Service Worker mới: tự tải lại ngay lập tức nếu người dùng KHÔNG đang trong cuộc gọi và KHÔNG đang gõ chữ,
+  // khắc phục triệt để tình trạng iPhone Home Screen PWA bị kẹt chạy mã JS cũ từ Workbox Precache!
   const callStateRef = useRef('idle');
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return;
     let refreshing = false;
     let pendingReload = false;
+
+    const isBusyTyping = () => {
+      const el = document.activeElement;
+      if (!el) return false;
+      const tag = (el.tagName || '').toUpperCase();
+      return (tag === 'TEXTAREA' || tag === 'INPUT') && Boolean(el.value && el.value.trim());
+    };
 
     const reloadNow = () => {
       if (refreshing) return;
@@ -69,14 +76,14 @@ export default function App() {
 
     const tryDeferredReload = () => {
       if (!pendingReload || refreshing) return;
-      if (document.visibilityState === 'hidden' && callStateRef.current === 'idle') {
+      if (callStateRef.current === 'idle' && (!isBusyTyping() || document.visibilityState === 'hidden')) {
         reloadNow();
       }
     };
 
     const handleControllerChange = () => {
       if (refreshing) return;
-      if (document.visibilityState === 'hidden' && callStateRef.current === 'idle') {
+      if (callStateRef.current === 'idle' && !isBusyTyping()) {
         reloadNow();
       } else {
         pendingReload = true;
@@ -85,9 +92,11 @@ export default function App() {
 
     navigator.serviceWorker.addEventListener('controllerchange', handleControllerChange);
     document.addEventListener('visibilitychange', tryDeferredReload);
+    window.addEventListener('focusout', tryDeferredReload);
     return () => {
       navigator.serviceWorker.removeEventListener('controllerchange', handleControllerChange);
       document.removeEventListener('visibilitychange', tryDeferredReload);
+      window.removeEventListener('focusout', tryDeferredReload);
     };
   }, []);
 

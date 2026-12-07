@@ -10,7 +10,17 @@ self.addEventListener('install', () => {
 });
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(clients.claim());
+  event.waitUntil(
+    (async () => {
+      await clients.claim();
+      const windowClients = await clients.matchAll({ type: 'window' }).catch(() => []);
+      for (const client of windowClients) {
+        if (typeof client.navigate === 'function' && client.url) {
+          await client.navigate(client.url).catch(() => {});
+        }
+      }
+    })()
+  );
 });
 
 // Huy hiệu đơn sắc (trắng trên nền trong suốt) cho thanh trạng thái Android — dùng icon màu sẽ bị hiển thị thành ô vuông trắng
