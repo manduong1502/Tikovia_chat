@@ -14,6 +14,7 @@ import {
   startCallRingtone,
   stopCallRingtone,
   primeMediaElement,
+  prepareIOSAudioForCapture,
   setVoiceCallAudioMode
 } from '../utils/sound';
 
@@ -55,9 +56,8 @@ function formatMediaPermissionError(err, isVideo) {
 }
 
 async function acquireUserMedia(isVideo) {
-  // Dừng mọi luồng phát chuông và chuyển AudioSession sang 'play-and-record' TRƯỚC khi gọi getUserMedia trên iOS WebKit
-  stopCallRingtone();
-  setVoiceCallAudioMode(true);
+  // Dừng mọi chuông, chuyển AudioSession sang 'play-and-record' và chờ GPUProcess trên iOS đồng bộ xong trước khi gọi getUserMedia
+  await prepareIOSAudioForCapture('call');
 
   const preferredConstraints = {
     audio: {

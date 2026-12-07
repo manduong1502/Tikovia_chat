@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { setVoiceRecordingAudioMode } from '../../utils/sound';
+import { prepareIOSAudioForCapture, setVoiceRecordingAudioMode } from '../../utils/sound';
 
 export default function useVoiceRecorder(handleFileUpload) {
   // Voice recording state
@@ -28,8 +28,8 @@ export default function useVoiceRecorder(handleFileUpload) {
   // --- GHI ÂM TIN NHẮN THOẠI (Hỗ trợ đa nền tảng Android/Desktop WebM & iOS Safari MP4/AAC) ---
   const startRecording = async () => {
     try {
-      // Bắt buộc mở phiên 'play-and-record' trước getUserMedia để iOS hiện popup cấp quyền Micro bình thường
-      setVoiceRecordingAudioMode(true);
+      // Mở phiên 'play-and-record' và chờ GPUProcess trên iOS đồng bộ xong trước khi gọi getUserMedia
+      await prepareIOSAudioForCapture('record');
       let stream;
       try {
         stream = await navigator.mediaDevices.getUserMedia({ audio: true });

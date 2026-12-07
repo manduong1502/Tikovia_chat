@@ -428,6 +428,12 @@ self.addEventListener('message', (event) => {
     }
     return;
   }
+  if (event.data?.type === 'CLIENT_AUDIO_LOCKED') {
+    if (event.source && event.source.id) {
+      audioUnlockedClientIds.delete(event.source.id);
+    }
+    return;
+  }
   if (event.data?.type === 'CLEAR_CONVERSATION_NOTIFICATIONS') {
     const targetConvId = event.data.conversationId;
     const task = self.registration

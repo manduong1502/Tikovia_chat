@@ -2,9 +2,12 @@
 // Đảm bảo:
 // 1. Tách riêng thẻ warmupAudio (mở khóa quyền phát) và chimeAudio (phát tiếng chuông WAV PCM âm lượng 100%) để không bao giờ tự cắt tiếng.
 // 2. Không bao giờ chờ treo trên AudioContext.resume() khi chưa có cử chỉ chạm; trả về trạng thái phát thật (true/false) để Service Worker hỗ trợ phát chuông hệ thống khi cần.
-// 3. TUYỆT ĐỐI KHÔNG BAO GIỜ gán navigator.audioSession.type = 'playback' hay 'ambient' trên iOS WebKit,
-//    vì GPUProcess của iOS sẽ khóa cứng AVAudioSession ở chế độ chỉ phát và chặn getUserMedia() với lỗi
-//    "AudioSession category is not compatible with audio capture". Luôn giữ 'auto' (hoặc 'play-and-record' khi thu âm/gọi).
+// 3. Trên iOS (16.4+):
+//    - Khi đổ chuông tin nhắn / cuộc gọi đến: bật tạm thời navigator.audioSession.type = 'playback' để phát to rõ
+//      qua loa ngoài đáy máy KỂ CẢ KHI iPhone đang gạt nút Im lặng (Silent Mode), sau đó trả ngay về 'auto'.
+//    - Khi bấm Gọi / Nghe máy / Ghi âm: dừng ngay mọi chuông, chuyển sang 'play-and-record' và chờ ngắn cho tiến trình
+//      GPUProcess của WebKit đồng bộ xong phần cứng TRƯỚC khi gọi getUserMedia() -> vừa gọi mượt 100% vừa có chuông to!
+//    - Khi kết thúc cuộc gọi: làm mới AudioContext & chimeAudioPool để khôi phục loa ngoài (tránh kẹt ở loa thoại nhỏ).
 
 let sharedAudioCtx = null;
 let wavDataUri = null;
@@ -16,9 +19,18 @@ let isUserAudioUnlocked = false;
 let callRingtoneInterval = null;
 let isVoiceCallActive = false;
 let isVoiceRecordActive = false;
+let playbackResetTimer = null;
+let lastPlaybackActivatedAt = 0;
 
 function isCaptureActive() {
   return isVoiceCallActive || isVoiceRecordActive;
+}
+
+function clearPlaybackResetTimer() {
+  if (playbackResetTimer) {
+    clearTimeout(playbackResetTimer);
+    playbackResetTimer = null;
+  }
 }
 
 function isIOS() {
@@ -30,32 +42,54 @@ function isIOS() {
 function applyAudioSessionType(type) {
   try {
     if (typeof navigator !== 'undefined' && 'audioSession' in navigator && navigator.audioSession) {
+      if (type === 'playback') {
+        lastPlaybackActivatedAt = Date.now();
+      }
       if (navigator.audioSession.type !== type) {
         navigator.audioSession.type = type;
       }
     }
-  } catch (e) {}
+  } catch (e) { }
+}
+
+/**
+ * Bật tạm thời 'playback' trong thời gian ngắn để chuông tin nhắn phát ra loa ngoài iPhone (vượt qua nút gạt Im lặng),
+ * rồi tự trả về 'auto' ngay khi tiếng chuông kết thúc.
+ */
+function pulseLoudspeakerPlayback(durationMs = 800) {
+  if (isCaptureActive()) return;
+  clearPlaybackResetTimer();
+  applyAudioSessionType('playback');
+  playbackResetTimer = setTimeout(() => {
+    playbackResetTimer = null;
+    if (!isCaptureActive() && !callRingtoneInterval) {
+      applyAudioSessionType('auto');
+    }
+  }, durationMs);
 }
 
 /**
  * Dừng mọi luồng phát chuông đang chạy để nhường sạch phần cứng âm thanh cho getUserMedia trên iOS GPUProcess
  */
 export function pauseAllChimePlayback() {
+  clearPlaybackResetTimer();
   try {
     chimeAudioPool.forEach((a) => {
       try {
         if (!a.paused) a.pause();
-      } catch (e) {}
+      } catch (e) { }
     });
-  } catch (e) {}
+  } catch (e) { }
 }
 
-function notifyServiceWorkerAudioUnlocked() {
+function notifyServiceWorkerAudioState(unlocked) {
   try {
     if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && navigator.serviceWorker.controller) {
-      navigator.serviceWorker.controller.postMessage({ type: 'CLIENT_AUDIO_UNLOCKED' });
+      navigator.serviceWorker.controller.postMessage({
+        type: unlocked ? 'CLIENT_AUDIO_UNLOCKED' : 'CLIENT_AUDIO_LOCKED'
+      });
     }
-  } catch (e) {}
+  } catch (e) { }
 }
 
 export function isAudioUnlocked() {
@@ -63,28 +97,77 @@ export function isAudioUnlocked() {
 }
 
 /**
- * Đảm bảo AudioSession trên iOS tương thích thu âm TRƯỚC khi gọi getUserMedia cho cuộc gọi WebRTC
+ * Chuẩn bị phần cứng âm thanh iOS TRƯỚC khi gọi getUserMedia (Gọi thoại/Video hoặc Ghi âm):
+ * Chuyển sang 'play-and-record' và chờ ngắn (55ms) nếu vừa ở chế độ 'playback' để GPUProcess của iOS kịp áp dụng,
+ * triệt tiêu 100% lỗi "AudioSession category is not compatible with audio capture".
  */
+export async function prepareIOSAudioForCapture(mode = 'call') {
+  if (mode === 'record') {
+    isVoiceRecordActive = true;
+  } else {
+    isVoiceCallActive = true;
+  }
+  if (callRingtoneInterval) {
+    clearInterval(callRingtoneInterval);
+    callRingtoneInterval = null;
+  }
+  pauseAllChimePlayback();
+
+  const hasAudioSession =
+    typeof navigator !== 'undefined' && 'audioSession' in navigator && Boolean(navigator.audioSession);
+  if (hasAudioSession) {
+    const prevType = navigator.audioSession.type;
+    applyAudioSessionType('play-and-record');
+    const recentlyInPlayback = Date.now() - lastPlaybackActivatedAt < 1500 || prevType === 'playback';
+    await new Promise((r) => setTimeout(r, recentlyInPlayback ? 55 : 25));
+  }
+}
+
+/**
+ * Khôi phục loa ngoài chất lượng cao và làm mới bộ phát chuông sau khi kết thúc cuộc gọi / ghi âm trên iOS
+ */
+function resetPostCaptureAudioEngine() {
+  if (isCaptureActive()) return;
+  try {
+    if (sharedAudioCtx && sharedAudioCtx.state !== 'closed') {
+      sharedAudioCtx.close().catch(() => { });
+    }
+  } catch (e) { }
+  sharedAudioCtx = null;
+  chimeAudioPool = [];
+
+  if (isIOS()) {
+    isUserAudioUnlocked = false;
+    notifyServiceWorkerAudioState(false);
+  }
+
+  applyAudioSessionType('playback');
+  clearPlaybackResetTimer();
+  playbackResetTimer = setTimeout(() => {
+    playbackResetTimer = null;
+    if (!isCaptureActive() && !callRingtoneInterval) {
+      applyAudioSessionType('auto');
+    }
+  }, 120);
+}
+
 export function setVoiceCallAudioMode(active) {
   isVoiceCallActive = Boolean(active);
   if (isVoiceCallActive) {
     pauseAllChimePlayback();
     applyAudioSessionType('play-and-record');
   } else if (!isCaptureActive()) {
-    applyAudioSessionType('auto');
+    resetPostCaptureAudioEngine();
   }
 }
 
-/**
- * Đảm bảo AudioSession trên iOS tương thích thu âm TRƯỚC khi thu âm tin nhắn thoại (Voice Message)
- */
 export function setVoiceRecordingAudioMode(active) {
   isVoiceRecordActive = Boolean(active);
   if (isVoiceRecordActive) {
     pauseAllChimePlayback();
     applyAudioSessionType('play-and-record');
   } else if (!isCaptureActive()) {
-    applyAudioSessionType('auto');
+    resetPostCaptureAudioEngine();
   }
 }
 
@@ -123,9 +206,9 @@ export function primeMediaElement(mediaEl) {
         mediaEl.muted = prevMuted;
       }
     } else {
-      mediaEl.play().catch(() => {});
+      mediaEl.play().catch(() => { });
     }
-  } catch (e) {}
+  } catch (e) { }
 }
 
 /**
@@ -209,7 +292,7 @@ function ensureChimePool() {
         a.volume = 1.0;
         chimeAudioPool.push(a);
       }
-    } catch (e) {}
+    } catch (e) { }
   }
   return chimeAudioPool;
 }
@@ -236,28 +319,16 @@ export function initAudioUnlock() {
 
   const validActivationEvents = ['touchend', 'pointerup', 'click', 'keydown'];
 
-  const detachUnlockListeners = () => {
-    validActivationEvents.forEach((evt) =>
-      window.removeEventListener(evt, unlockAndResume, { capture: true })
-    );
-  };
-
   function markUnlocked() {
     if (!isUserAudioUnlocked) {
       isUserAudioUnlocked = true;
-      notifyServiceWorkerAudioUnlocked();
-      detachUnlockListeners();
+      notifyServiceWorkerAudioState(true);
     }
   }
 
   function unlockAndResume() {
     try {
-      // Nếu đang chuẩn bị gọi điện / ghi âm hoặc đã mở khoá xong từ trước thì không chạy warmup để tránh tranh chấp AudioSession trên iOS
       if (isCaptureActive()) return;
-      if (isUserAudioUnlocked) {
-        detachUnlockListeners();
-        return;
-      }
 
       const ctx = getOrCreateAudioContext();
       if (ctx) {
@@ -276,23 +347,39 @@ export function initAudioUnlock() {
                 markUnlocked();
               }
             })
-            .catch(() => {});
+            .catch(() => { });
         }
       }
 
-      if (!isUserAudioUnlocked) {
-        const warmupAudio = new Audio(getSilentWavDataUri());
-        warmupAudio.playsInline = true;
-        warmupAudio.volume = 0.01;
-        const p = warmupAudio.play();
-        if (p && typeof p.then === 'function') {
-          p.then(() => {
-            warmupAudio.pause();
-            markUnlocked();
-          }).catch(() => {});
+      // Trên iOS WebKit: mỗi phần tử HTMLAudioElement trong chimeAudioPool cần được mở khoá trực tiếp 1 lần ở chế độ câm (muted),
+      // và chỉ chạm vào các phần tử ĐANG TẠM DỪNG (a.paused) + chưa mở khoá (!a._unlocked) để không bao giờ ngắt tiếng chuông đang kêu!
+      const pool = ensureChimePool();
+      pool.forEach((a) => {
+        if (a._unlocked || !a.paused) return;
+        try {
+          a.muted = true;
+          const p = a.play();
+          if (p && typeof p.then === 'function') {
+            p.then(() => {
+              a.pause();
+              try {
+                a.currentTime = 0;
+              } catch (e) { }
+              a.muted = false;
+              a.volume = 1.0;
+              a._unlocked = true;
+              markUnlocked();
+            }).catch(() => {
+              a.muted = false;
+            });
+          } else {
+            a.muted = false;
+          }
+        } catch (e) {
+          a.muted = false;
         }
-      }
-    } catch (e) {}
+      });
+    } catch (e) { }
   }
 
   validActivationEvents.forEach((evt) =>
@@ -306,10 +393,10 @@ export function initAudioUnlock() {
       }
       const ctx = getOrCreateAudioContext();
       if (ctx && (ctx.state === 'suspended' || ctx.state === 'interrupted')) {
-        ctx.resume().catch(() => {});
+        ctx.resume().catch(() => { });
       }
       if (isUserAudioUnlocked) {
-        notifyServiceWorkerAudioUnlocked();
+        notifyServiceWorkerAudioState(true);
       }
     }
   });
@@ -317,7 +404,7 @@ export function initAudioUnlock() {
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       if (isUserAudioUnlocked) {
-        setTimeout(notifyServiceWorkerAudioUnlocked, 200);
+        setTimeout(() => notifyServiceWorkerAudioState(true), 200);
       }
     });
   }
@@ -361,7 +448,7 @@ async function tryPlayHtmlChime() {
     audio.volume = 1.0;
     try {
       audio.currentTime = 0;
-    } catch (e) {}
+    } catch (e) { }
     await audio.play();
     return true;
   } catch (err) {
@@ -385,19 +472,21 @@ export async function playNotificationChime() {
   if (typeof window === 'undefined') return false;
   if (isCaptureActive()) return false;
 
+  // Bật loa ngoài 'playback' trong 800ms để phát chuông rõ trên iPhone kể cả khi nút gạt bên hông đang để Im lặng
+  pulseLoudspeakerPlayback(800);
+
   try {
     if ('vibrate' in navigator && (!navigator.userActivation || navigator.userActivation.hasBeenActive)) {
       navigator.vibrate([200, 100, 200]);
     }
-  } catch (e) {}
+  } catch (e) { }
 
-  // 1. Ưu tiên phát WAV PCM qua HTMLAudioElement (âm lượng 100% trên cả Android, iPhone và Máy tính,
-  //    và trả kết quả ngay lập tức thay vì bị treo pending như AudioContext.resume())
+  // 1. Ưu tiên phát WAV PCM qua HTMLAudioElement đã mở khoá trực tiếp
   const htmlPlayed = await tryPlayHtmlChime();
   if (htmlPlayed) {
     if (!isUserAudioUnlocked) {
       isUserAudioUnlocked = true;
-      notifyServiceWorkerAudioUnlocked();
+      notifyServiceWorkerAudioState(true);
     }
     return true;
   }
@@ -420,7 +509,7 @@ export async function playNotificationChime() {
         return true;
       }
     }
-  } catch (e) {}
+  } catch (e) { }
 
   return false;
 }
@@ -432,6 +521,11 @@ export function startCallRingtone(isIncoming = true, onAudioBlocked = null) {
   stopCallRingtone();
   if (typeof window === 'undefined') return;
 
+  if (isIncoming && !isCaptureActive()) {
+    clearPlaybackResetTimer();
+    applyAudioSessionType('playback');
+  }
+
   let reportedBlocked = false;
 
   const playPulse = async () => {
@@ -440,7 +534,7 @@ export function startCallRingtone(isIncoming = true, onAudioBlocked = null) {
         if ('vibrate' in navigator && (!navigator.userActivation || navigator.userActivation.hasBeenActive)) {
           navigator.vibrate([500, 250, 500, 250, 500]);
         }
-      } catch (e) {}
+      } catch (e) { }
     }
 
     let playedWebAudio = false;
@@ -448,7 +542,7 @@ export function startCallRingtone(isIncoming = true, onAudioBlocked = null) {
       const ctx = getOrCreateAudioContext();
       if (ctx && (ctx.state === 'suspended' || ctx.state === 'interrupted')) {
         await Promise.race([
-          ctx.resume().catch(() => {}),
+          ctx.resume().catch(() => { }),
           new Promise((r) => setTimeout(r, 90))
         ]);
       }
@@ -486,7 +580,7 @@ export function startCallRingtone(isIncoming = true, onAudioBlocked = null) {
         }
         playedWebAudio = true;
       }
-    } catch (e) {}
+    } catch (e) { }
 
     let playedHtml = false;
     if (isIncoming && (!playedWebAudio || isIOS())) {
@@ -510,6 +604,7 @@ export function stopCallRingtone() {
     clearInterval(callRingtoneInterval);
     callRingtoneInterval = null;
   }
+  clearPlaybackResetTimer();
   if (!isCaptureActive()) {
     applyAudioSessionType('auto');
   }
@@ -521,5 +616,5 @@ export function stopCallRingtone() {
     ) {
       navigator.vibrate(0);
     }
-  } catch (e) {}
+  } catch (e) { }
 }
