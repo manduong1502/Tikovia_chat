@@ -23,12 +23,29 @@ const NAV_INTENT_KEY = '/__open_conversation__';
 // Nếu cửa sổ vừa mở lên mà người dùng chưa chạm vào màn hình (trình duyệt chặn tự phát âm trong trang),
 // Service Worker sẽ chủ động hiển thị thông báo hệ thống để điện thoại/máy tính VẪN PHÁT TIẾNG CHUÔNG 100%!
 const audioUnlockedClientIds = new Set();
+let lastIncomingCallShownAt = 0;
 
-// iOS / Safari không hỗ trợ actions/vibrate/requireInteraction và không gộp theo tag như Android
+// iOS / Safari / Home Screen WebClip không hỗ trợ actions/vibrate/requireInteraction và luôn bắt buộc hiển thị thông báo trên mọi gói Push
 function isAppleWebKitPush() {
   const ua = (self.navigator && self.navigator.userAgent) || '';
   if (/iPhone|iPad|iPod/i.test(ua)) return true;
-  return /Safari/i.test(ua) && !/Chrome|Chromium|CriOS|Edg|Firefox|FxiOS|OPR|SamsungBrowser/i.test(ua);
+  return (
+    /AppleWebKit/i.test(ua) &&
+    !/Chrome|Chromium|CriOS|Edg|Firefox|FxiOS|OPR|SamsungBrowser|Android/i.test(ua)
+  );
+}
+
+async function closeExistingIncomingCallNotifications() {
+  const allNotifications = await self.registration.getNotifications().catch(() => []);
+  allNotifications.forEach((n) => {
+    if (
+      n.tag === 'incoming-call' ||
+      (typeof n.tag === 'string' && n.tag.startsWith('incoming-call-')) ||
+      n.data?.type === 'incoming-call'
+    ) {
+      n.close();
+    }
+  });
 }
 
 function delay(ms) {
@@ -178,16 +195,8 @@ async function handlePushPayload(data) {
 
   // 2. Nếu người gọi tắt máy khi chưa bắt máy -> Đóng ngay mọi thông báo đang đổ chuông trên màn hình khóa
   if (data.type === 'call-ended') {
-    const allNotifications = await self.registration.getNotifications().catch(() => []);
-    allNotifications.forEach((n) => {
-      if (
-        n.tag === 'incoming-call' ||
-        (typeof n.tag === 'string' && n.tag.startsWith('incoming-call-')) ||
-        n.data?.type === 'incoming-call'
-      ) {
-        n.close();
-      }
-    });
+    lastIncomingCallShownAt = 0;
+    await closeExistingIncomingCallNotifications();
 
     await self.registration.showNotification(title || '📞 Cuộc gọi nhỡ', {
       body: data.body || 'Cuộc gọi đến đã kết thúc',
@@ -229,15 +238,20 @@ async function handlePushPayload(data) {
   const shouldGroup = isChatMessage && !data.isMention && !apple;
 
   // Android / máy tính: chỉ nhường cho trang tự phát chuông khi cửa sổ ĐANG hiển thị trước mặt VÀ đã mở khoá âm thanh thành công.
-  // Nếu người dùng vừa mở/tải lại trang mà chưa chạm màn hình (Autoplay bị trình duyệt khoá), Service Worker vẫn bật thông báo hệ thống để phát chuông!
-  if (!apple && !isCall && data.tag !== 'device-test') {
+  // Với cuộc gọi đến (isCall): luôn hiển thị banner + rung mạnh ở nhịp đầu tiên (ringPulse = 0) hoặc khi trang đang ẩn/chưa mở khoá tiếng;
+  // chỉ bỏ qua các nhịp nhắc sau (ringPulse > 0) nếu người dùng đang nhìn trực tiếp màn hình cuộc gọi đến đang reo trên Android/PC.
+  if (!apple && data.tag !== 'device-test') {
     const windowClients = await clients
       .matchAll({ type: 'window', includeUncontrolled: true })
       .catch(() => []);
     const hasActiveSoundCapableClient = windowClients.some(
       (c) => c.focused === true && c.visibilityState === 'visible' && audioUnlockedClientIds.has(c.id)
     );
-    if (hasActiveSoundCapableClient) {
+    if (hasActiveSoundCapableClient && (!isCall || Number(data.ringPulse) > 0)) {
+      await notifyOpenClients(data);
+      return;
+    }
+    if (isCall && Date.now() - lastIncomingCallShownAt < 2600 && windowClients.length > 0) {
       await notifyOpenClients(data);
       return;
     }
@@ -251,7 +265,9 @@ async function handlePushPayload(data) {
   let groupedCount = 1;
 
   if (isCall) {
-    notificationTag = apple ? `incoming-call-${data.timestamp || Date.now()}` : `incoming-call-${Date.now()}`;
+    lastIncomingCallShownAt = Date.now();
+    await closeExistingIncomingCallNotifications();
+    notificationTag = `incoming-call-${Date.now()}`;
   } else if (data.tag === 'device-test') {
     notificationTag = `device-test-${Date.now()}`;
   } else if (shouldGroup) {
@@ -301,11 +317,11 @@ async function handlePushPayload(data) {
     type: isCall ? 'incoming-call' : msgType
   };
 
-  // Trên iOS WebKit: tuyệt đối không truyền actions / vibrate / requireInteraction để đảm bảo tương thích chuẩn APNs
+  // Trên iOS WebKit: dùng icon đã precache cục bộ (0ms, không chờ kết nối tên miền chéo) và tuyệt đối không truyền actions/vibrate/requireInteraction
   const options = apple
     ? {
         body: finalBody,
-        icon: safeIcon,
+        icon: APP_ICON,
         dir: 'ltr',
         lang: 'vi',
         timestamp: data.timestamp || Date.now(),
@@ -323,7 +339,7 @@ async function handlePushPayload(data) {
         timestamp: data.timestamp || Date.now(),
         silent: false,
         renotify: true,
-        vibrate: isCall ? [500, 300, 500, 300, 500, 300, 500, 300, 500] : [250, 120, 250],
+        vibrate: isCall ? [600, 250, 600, 250, 600, 250, 600] : [250, 120, 250],
         tag: notificationTag,
         requireInteraction: isCall,
         actions: isCall
@@ -432,6 +448,50 @@ self.addEventListener('message', (event) => {
       })
       .catch(() => {});
     if (event.waitUntil) event.waitUntil(task);
+  } else if (event.data?.type === 'CLEAR_INCOMING_CALL_NOTIFICATIONS') {
+    lastIncomingCallShownAt = 0;
+    const task = closeExistingIncomingCallNotifications();
+    if (event.waitUntil) event.waitUntil(task);
+  } else if (event.data?.type === 'SHOW_INCOMING_CALL_NOTIFICATION' && event.data.title) {
+    if (Date.now() - lastIncomingCallShownAt < 2600) {
+      return;
+    }
+    lastIncomingCallShownAt = Date.now();
+    const apple = isAppleWebKitPush();
+    const { title, body, conversationId } = event.data;
+    const callTag = `incoming-call-${Date.now()}`;
+    const callData = {
+      url: '/',
+      conversationId: conversationId || null,
+      type: 'incoming-call'
+    };
+    const callOptions = apple
+      ? {
+          body: body || 'Đang gọi cho bạn... Chạm để trả lời',
+          icon: APP_ICON,
+          tag: callTag,
+          silent: false,
+          data: callData
+        }
+      : {
+          body: body || 'Đang gọi cho bạn... Chạm để trả lời',
+          icon: APP_ICON,
+          badge: STATUS_BAR_BADGE,
+          tag: callTag,
+          silent: false,
+          renotify: true,
+          requireInteraction: true,
+          vibrate: [600, 250, 600, 250, 600, 250, 600],
+          actions: [
+            { action: 'answer', title: '📞 Trả lời' },
+            { action: 'dismiss', title: 'Từ chối' }
+          ],
+          data: callData
+        };
+    const task = closeExistingIncomingCallNotifications()
+      .then(() => self.registration.showNotification(title, callOptions))
+      .catch(() => {});
+    if (event.waitUntil) event.waitUntil(task);
   } else if (event.data?.type === 'SHOW_LOCAL_NOTIFICATION' && event.data.title) {
     const { title, body, conversationId, messageId, tag } = event.data;
     const task = self.registration
@@ -462,6 +522,20 @@ self.addEventListener('notificationclick', (event) => {
   event.notification.close();
 
   if (event.action === 'dismiss') {
+    lastIncomingCallShownAt = 0;
+    event.waitUntil(
+      Promise.all([
+        closeExistingIncomingCallNotifications(),
+        clients
+          .matchAll({ type: 'window', includeUncontrolled: true })
+          .then((windowClients) => {
+            windowClients.forEach((client) => {
+              client.postMessage({ type: 'DECLINE_INCOMING_CALL' });
+            });
+          })
+          .catch(() => {})
+      ])
+    );
     return;
   }
 

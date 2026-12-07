@@ -229,19 +229,75 @@ export default function VideoCall({
     }
   }, [remoteStream, callState, attachRemoteStream]);
 
-  // Nhạc chuông gọi đến / âm hồi chuông gọi đi
+  const postIncomingCallSystemNotification = useCallback((infoOverride = null) => {
+    try {
+      if (
+        typeof window === 'undefined' ||
+        !('Notification' in window) ||
+        Notification.permission !== 'granted' ||
+        !('serviceWorker' in navigator) ||
+        !navigator.serviceWorker.controller
+      ) {
+        return;
+      }
+      const info = infoOverride || callInfoRef.current;
+      const callerLabel = info?.callerName || 'Đồng nghiệp';
+      const callKind = info?.isVideo ? 'cuộc gọi video' : 'cuộc gọi thoại';
+      navigator.serviceWorker.controller.postMessage({
+        type: 'SHOW_INCOMING_CALL_NOTIFICATION',
+        title: `📞 ${callerLabel}`,
+        body: `Đang gọi ${callKind} cho bạn... Chạm để trả lời`,
+        conversationId: info?.conversationId || null
+      });
+    } catch (e) {}
+  }, []);
+
+  const clearIncomingCallSystemNotifications = useCallback(() => {
+    try {
+      if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && navigator.serviceWorker.controller) {
+        navigator.serviceWorker.controller.postMessage({
+          type: 'CLEAR_INCOMING_CALL_NOTIFICATIONS'
+        });
+      }
+    } catch (e) {}
+  }, []);
+
+  // Nhạc chuông gọi đến / âm hồi chuông gọi đi + thông báo hệ thống & rung liên tục khi máy ẩn nền / chế độ local-only / khóa Autoplay
   useEffect(() => {
+    let bgNotifyInterval = null;
     if (callState === 'incoming') {
-      startCallRingtone(true);
+      const shouldNotifyViaOS = () =>
+        typeof document !== 'undefined' &&
+        (document.visibilityState !== 'visible' ||
+          (typeof document.hasFocus === 'function' && !document.hasFocus()) ||
+          localStorage.getItem('chat_local_notif_only') === 'true');
+
+      if (shouldNotifyViaOS()) {
+        postIncomingCallSystemNotification();
+      }
+
+      startCallRingtone(true, () => {
+        // Nếu trình duyệt chặn tự phát chuông trong trang (chưa chạm màn hình), bật thông báo hệ thống để phát chuông & rung ngay!
+        postIncomingCallSystemNotification();
+      });
+
+      bgNotifyInterval = setInterval(() => {
+        if (callStateRef.current === 'incoming' && shouldNotifyViaOS()) {
+          postIncomingCallSystemNotification();
+        }
+      }, 4800);
     } else if (callState === 'calling') {
+      clearIncomingCallSystemNotifications();
       startCallRingtone(false);
     } else {
+      clearIncomingCallSystemNotifications();
       stopCallRingtone();
     }
     return () => {
+      if (bgNotifyInterval) clearInterval(bgNotifyInterval);
       stopCallRingtone();
     };
-  }, [callState]);
+  }, [callState, clearIncomingCallSystemNotifications, postIncomingCallSystemNotification]);
 
   // Tự động hủy cuộc gọi nếu không bắt máy sau 45 giây
   useEffect(() => {
@@ -601,6 +657,30 @@ export default function VideoCall({
     socket.on('call-ended-by-peer', onCallEndedByPeer);
     socket.on('call-failed', onCallFailed);
 
+    // Đồng bộ ngay lập tức nếu mở ứng dụng từ thông báo cuộc gọi đến trên màn hình khóa
+    if (socket.connected) {
+      socket.emit('register-user');
+    }
+    const syncCallOnForeground = () => {
+      if (document.visibilityState === 'visible' && socket.connected && callStateRef.current === 'idle') {
+        socket.emit('register-user');
+      }
+    };
+    document.addEventListener('visibilitychange', syncCallOnForeground);
+
+    const onSwMessage = (event) => {
+      if (event.data?.type === 'DECLINE_INCOMING_CALL' && callStateRef.current === 'incoming') {
+        const callerId = callInfoRef.current?.from;
+        if (callerId && socket) {
+          socket.emit('end-call', { to: callerId });
+        }
+        cleanupCallRef.current?.();
+      }
+    };
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', onSwMessage);
+    }
+
     return () => {
       socket.off('incoming-call', onIncomingCall);
       socket.off('call-status-sync', onCallStatusSync);
@@ -608,12 +688,17 @@ export default function VideoCall({
       socket.off('webrtc-signal', onWebrtcSignal);
       socket.off('call-ended-by-peer', onCallEndedByPeer);
       socket.off('call-failed', onCallFailed);
+      document.removeEventListener('visibilitychange', syncCallOnForeground);
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.removeEventListener('message', onSwMessage);
+      }
     };
   }, [createPeerConnection, flushPendingIceCandidates, getOtherUserId, setCallInfo, setCallState, setLocalStream, socket]);
 
   // Trả lời cuộc gọi đến (Receiver) — chạy trực tiếp trong cử chỉ chạm nút "Trả lời"
   const handleAnswerCall = async () => {
     try {
+      clearIncomingCallSystemNotifications();
       stopCallRingtone();
       setVoiceCallAudioMode(true);
       // Bẻ khóa thẻ <audio> đối phương ngay trong cú chạm "Trả lời" (bắt buộc trên iOS Safari & Chrome Mobile)
@@ -669,6 +754,7 @@ export default function VideoCall({
     isCleaningUpRef.current = true;
 
     try {
+      clearIncomingCallSystemNotifications();
       stopCallRingtone();
       const currentConversation = conversationRef.current;
       const currentCallInfo = callInfoRef.current;

@@ -436,7 +436,7 @@ export async function playNotificationChime() {
 /**
  * Phát nhạc chuông lặp lại khi có cuộc gọi đến (isIncoming = true) hoặc âm chờ khi đang gọi đi (isIncoming = false)
  */
-export function startCallRingtone(isIncoming = true) {
+export function startCallRingtone(isIncoming = true, onAudioBlocked = null) {
   stopCallRingtone();
   if (typeof window === 'undefined') return;
 
@@ -445,11 +445,13 @@ export function startCallRingtone(isIncoming = true) {
     applyAudioSessionType('playback');
   }
 
-  const playPulse = () => {
+  let reportedBlocked = false;
+
+  const playPulse = async () => {
     if (isIncoming) {
       try {
         if ('vibrate' in navigator && (!navigator.userActivation || navigator.userActivation.hasBeenActive)) {
-          navigator.vibrate([400, 200, 400]);
+          navigator.vibrate([500, 250, 500, 250, 500]);
         }
       } catch (e) {}
     }
@@ -457,6 +459,12 @@ export function startCallRingtone(isIncoming = true) {
     let playedWebAudio = false;
     try {
       const ctx = getOrCreateAudioContext();
+      if (ctx && (ctx.state === 'suspended' || ctx.state === 'interrupted')) {
+        await Promise.race([
+          ctx.resume().catch(() => {}),
+          new Promise((r) => setTimeout(r, 90))
+        ]);
+      }
       if (ctx && ctx.state === 'running') {
         const now = ctx.currentTime;
         if (isIncoming) {
@@ -493,13 +501,21 @@ export function startCallRingtone(isIncoming = true) {
       }
     } catch (e) {}
 
+    let playedHtml = false;
     if (isIncoming && (!playedWebAudio || isIOS())) {
-      tryPlayHtmlChime();
+      playedHtml = await tryPlayHtmlChime();
+    }
+
+    if (isIncoming && !playedWebAudio && !playedHtml && !reportedBlocked) {
+      reportedBlocked = true;
+      if (typeof onAudioBlocked === 'function') {
+        onAudioBlocked();
+      }
     }
   };
 
   playPulse();
-  callRingtoneInterval = setInterval(playPulse, isIncoming ? 1800 : 3000);
+  callRingtoneInterval = setInterval(playPulse, isIncoming ? 1900 : 3000);
 }
 
 export function stopCallRingtone() {
