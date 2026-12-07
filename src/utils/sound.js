@@ -13,6 +13,19 @@ let isUnlockListenerAttached = false;
 let isUserAudioUnlocked = false;
 let callRingtoneInterval = null;
 let isVoiceCallActive = false;
+let isVoiceRecordActive = false;
+let playbackResetTimer = null;
+
+function isCaptureActive() {
+  return isVoiceCallActive || isVoiceRecordActive;
+}
+
+function clearPlaybackResetTimer() {
+  if (playbackResetTimer) {
+    clearTimeout(playbackResetTimer);
+    playbackResetTimer = null;
+  }
+}
 
 function isIOS() {
   if (typeof navigator === 'undefined') return false;
@@ -23,9 +36,27 @@ function isIOS() {
 function applyAudioSessionType(type) {
   try {
     if (typeof navigator !== 'undefined' && 'audioSession' in navigator && navigator.audioSession) {
-      navigator.audioSession.type = type;
+      if (navigator.audioSession.type !== type) {
+        navigator.audioSession.type = type;
+      }
     }
   } catch (e) {}
+}
+
+/**
+ * Tạm thời bật 'playback' khi đổ chuông tin nhắn (để phát loa rõ trên iPhone),
+ * sau đó trả ngay về 'auto' để KHÔNG BAO GIỜ khoá quyền thu âm getUserMedia trên iOS WebKit.
+ */
+function pulsePlaybackAudioSession(durationMs = 750) {
+  if (isCaptureActive()) return;
+  clearPlaybackResetTimer();
+  applyAudioSessionType('playback');
+  playbackResetTimer = setTimeout(() => {
+    playbackResetTimer = null;
+    if (!isCaptureActive()) {
+      applyAudioSessionType('auto');
+    }
+  }, durationMs);
 }
 
 function notifyServiceWorkerAudioUnlocked() {
@@ -41,19 +72,29 @@ export function isAudioUnlocked() {
 }
 
 /**
- * Chuyển chế độ âm thanh phần cứng trên iOS khi bắt đầu / kết thúc cuộc gọi WebRTC
+ * Chuyển chế độ âm thanh phần cứng trên iOS TRƯỚC khi gọi getUserMedia cho cuộc gọi WebRTC
+ * (Tránh lỗi WebKit: "AudioSession category is not compatible with audio capture")
  */
 export function setVoiceCallAudioMode(active) {
   isVoiceCallActive = Boolean(active);
-  if (isVoiceCallActive) {
+  clearPlaybackResetTimer();
+  if (isCaptureActive()) {
     applyAudioSessionType('play-and-record');
   } else {
     applyAudioSessionType('auto');
-    setTimeout(() => {
-      if (!isVoiceCallActive) {
-        applyAudioSessionType('playback');
-      }
-    }, 60);
+  }
+}
+
+/**
+ * Chuyển chế độ âm thanh phần cứng trên iOS TRƯỚC khi thu âm tin nhắn thoại (Voice Message)
+ */
+export function setVoiceRecordingAudioMode(active) {
+  isVoiceRecordActive = Boolean(active);
+  clearPlaybackResetTimer();
+  if (isCaptureActive()) {
+    applyAudioSessionType('play-and-record');
+  } else {
+    applyAudioSessionType('auto');
   }
 }
 
@@ -205,8 +246,10 @@ export function initAudioUnlock() {
 
   const unlockAndResume = () => {
     try {
-      if (!isVoiceCallActive) {
-        applyAudioSessionType('playback');
+      // Giữ audioSession ở 'auto' khi chạm màn hình bình thường (nếu đang không gọi/ghi âm)
+      // Tuyệt đối không khóa cứng 'playback' tại đây vì sẽ chặn iOS hiện popup xin quyền Micro!
+      if (!isCaptureActive() && !callRingtoneInterval) {
+        applyAudioSessionType('auto');
       }
 
       const ctx = getOrCreateAudioContext();
@@ -263,8 +306,8 @@ export function initAudioUnlock() {
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
-      if (!isVoiceCallActive) {
-        applyAudioSessionType('playback');
+      if (!isCaptureActive() && !callRingtoneInterval) {
+        applyAudioSessionType('auto');
       }
       const ctx = getOrCreateAudioContext();
       if (ctx && (ctx.state === 'suspended' || ctx.state === 'interrupted')) {
@@ -346,8 +389,8 @@ async function tryPlayHtmlChime() {
 export async function playNotificationChime() {
   if (typeof window === 'undefined') return false;
 
-  if (!isVoiceCallActive) {
-    applyAudioSessionType('playback');
+  if (!isCaptureActive()) {
+    pulsePlaybackAudioSession(750);
   }
 
   try {
@@ -397,7 +440,8 @@ export function startCallRingtone(isIncoming = true) {
   stopCallRingtone();
   if (typeof window === 'undefined') return;
 
-  if (isIncoming && !isVoiceCallActive) {
+  if (isIncoming && !isCaptureActive()) {
+    clearPlaybackResetTimer();
     applyAudioSessionType('playback');
   }
 
@@ -462,6 +506,10 @@ export function stopCallRingtone() {
   if (callRingtoneInterval) {
     clearInterval(callRingtoneInterval);
     callRingtoneInterval = null;
+  }
+  clearPlaybackResetTimer();
+  if (!isCaptureActive()) {
+    applyAudioSessionType('auto');
   }
   try {
     if (

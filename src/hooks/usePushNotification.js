@@ -329,14 +329,13 @@ export default function usePushNotification(token, socket) {
 
   // Kích hoạt xin quyền và đăng ký thông báo đẩy thông qua Cử chỉ Người dùng (User Gesture)
   const handleEnablePushNotifications = useCallback(async () => {
-    playNotificationChime();
-
     if (isIOSDevice() && !isStandalonePWA()) {
       alert(
         '📲 HƯỚNG DẪN BẬT THÔNG BÁO TRÊN IPHONE:\n\n' +
-          '1. Nhấn vào nút Chia sẻ (Share ⬆️ ở thanh dưới Safari).\n' +
-          '2. Chọn "Thêm vào MH chính" (Add to Home Screen) -> Nhấn "Thêm".\n' +
-          '3. Ra màn hình chính mở ứng dụng ChatTikovia và bấm "Bật thông báo".'
+          '1. Mở https://chat.bonix.site bằng trình duyệt Safari.\n' +
+          '2. Nhấn nút Chia sẻ (Share ⬆️ ở thanh dưới Safari, hoặc dấu "..." -> Chia sẻ).\n' +
+          '3. Chọn "Thêm vào MH chính" (Add to Home Screen) -> Đảm bảo bật "Mở dưới dạng ứng dụng web" -> Nhấn "Thêm".\n' +
+          '4. Thoát Safari, mở icon ChatTikovia ngoài màn hình chính rồi bấm "Bật thông báo".'
       );
       return;
     }
@@ -366,8 +365,8 @@ export default function usePushNotification(token, socket) {
       }
       if (env === 'ios-old') {
         alert(
-          '⚠️ Phiên bản iOS trên máy đang thấp hơn iOS 16.4.\n\n' +
-            'Vui lòng vào Cài đặt -> Cài đặt chung -> Cập nhật phần mềm (lên iOS 16.4 trở lên) để nhận thông báo đẩy.'
+          '⚠️ Phiên bản iOS trên máy đang thấp hơn iOS 16.4 (hoặc chưa bật Web Push).\n\n' +
+            'Vui lòng kiểm tra Cài đặt -> Cài đặt chung -> Cập nhật phần mềm (iOS 16.4 trở lên) và mở ứng dụng từ icon ngoài Màn hình chính.'
         );
         return;
       }
@@ -376,7 +375,9 @@ export default function usePushNotification(token, socket) {
     }
 
     try {
+      // Gọi Notification.requestPermission() ĐẦU TIÊN ngay trong cú chạm để giữ nguyên 100% User Gesture trên iOS Safari/PWA
       const permission = await Notification.requestPermission();
+      playNotificationChime();
       if (permission === 'granted') {
         setPushStatus('checking');
         let res = await subscribeUserToPush(token, false);

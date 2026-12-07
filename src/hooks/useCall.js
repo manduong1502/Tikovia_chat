@@ -1,5 +1,5 @@
 import { useState, useCallback, useRef } from 'react';
-import { primeMediaElement } from '../utils/sound';
+import { primeMediaElement, setVoiceCallAudioMode } from '../utils/sound';
 
 export default function useCall() {
   const [callState, setCallState] = useState('idle'); // 'idle', 'calling', 'incoming', 'connected'
@@ -15,7 +15,8 @@ export default function useCall() {
     const otherMember = activeConversation.members?.find((m) => m.user?.id !== user.id);
     if (!otherMember?.user) return;
 
-    // Mở khóa quyền phát âm thanh của thẻ <audio> cuộc gọi NGAY TRONG CỬ CHỈ CHẠM (bắt buộc trên iOS Safari/PWA)
+    // Chuyển phiên âm thanh iOS sang 'play-and-record' TRƯỚC khi mở micro & mở khóa thẻ <audio> ngay trong cú chạm
+    setVoiceCallAudioMode(true);
     primeMediaElement(remoteAudioRef.current);
 
     setCallInfo({

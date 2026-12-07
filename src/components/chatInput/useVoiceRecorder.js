@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
+import { setVoiceRecordingAudioMode } from '../../utils/sound';
 
 export default function useVoiceRecorder(handleFileUpload) {
   // Voice recording state
@@ -14,6 +15,7 @@ export default function useVoiceRecorder(handleFileUpload) {
       streamRef.current.getTracks().forEach((track) => track.stop());
       streamRef.current = null;
     }
+    setVoiceRecordingAudioMode(false);
   };
 
   useEffect(() => {
@@ -26,7 +28,20 @@ export default function useVoiceRecorder(handleFileUpload) {
   // --- GHI ÂM TIN NHẮN THOẠI (Hỗ trợ đa nền tảng Android/Desktop WebM & iOS Safari MP4/AAC) ---
   const startRecording = async () => {
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      // Bắt buộc mở phiên 'play-and-record' trước getUserMedia để iOS hiện popup cấp quyền Micro bình thường
+      setVoiceRecordingAudioMode(true);
+      let stream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      } catch (firstErr) {
+        try {
+          if (typeof navigator !== 'undefined' && navigator.audioSession) {
+            navigator.audioSession.type = 'auto';
+            navigator.audioSession.type = 'play-and-record';
+          }
+        } catch (e) {}
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      }
       streamRef.current = stream;
 
       const candidateTypes = [
@@ -74,7 +89,20 @@ export default function useVoiceRecorder(handleFileUpload) {
       }, 1000);
     } catch (e) {
       releaseMicrophoneStream();
-      alert('Không thể truy cập microphone: ' + e.message);
+      const msg = e?.message || '';
+      const isDenied =
+        e?.name === 'NotAllowedError' ||
+        e?.name === 'PermissionDeniedError' ||
+        /denied|not allowed|permission/i.test(msg);
+      if (isDenied) {
+        alert(
+          'Quyền truy cập Micro đang bị chặn trên thiết bị.\n\n' +
+            '• Trên iPhone: Vào Cài đặt -> Ứng dụng -> Safari (hoặc Cài đặt -> Safari) -> Micro -> chọn "Cho phép" (Allow).\n' +
+            '• Trên Android: Nhấn giữ biểu tượng Chrome/ChatTikovia -> Thông tin ứng dụng -> Quyền -> Cho phép Micro.'
+        );
+      } else {
+        alert('Không thể truy cập microphone: ' + msg);
+      }
     }
   };
 

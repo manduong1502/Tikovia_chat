@@ -36,7 +36,29 @@ function getIceServers() {
   return defaults;
 }
 
+function formatMediaPermissionError(err, isVideo) {
+  const msg = err?.message || '';
+  const isDenied =
+    err?.name === 'NotAllowedError' ||
+    err?.name === 'PermissionDeniedError' ||
+    /denied|not allowed|permission/i.test(msg);
+
+  if (isDenied) {
+    const targetPerm = isVideo ? 'Micro & Camera' : 'Micro';
+    return (
+      `Quyền truy cập ${targetPerm} đang bị chặn trên thiết bị.\n\n` +
+      `• Trên iPhone: Vào Cài đặt -> Ứng dụng -> Safari (hoặc Cài đặt -> Safari) -> kéo xuống mục Micro${isVideo ? ' & Camera' : ''} -> chọn "Cho phép" (Allow), sau đó mở lại ChatTikovia.\n` +
+      `• Trên Android: Nhấn giữ biểu tượng Chrome/ChatTikovia -> Thông tin ứng dụng -> Quyền -> Cho phép ${targetPerm}.`
+    );
+  }
+  return `Không thể mở micro hoặc camera: ${msg || 'Thiết bị không phản hồi.'}`;
+}
+
 async function acquireUserMedia(isVideo) {
+  // Bắt buộc chuyển AudioSession sang 'play-and-record' TRƯỚC khi gọi getUserMedia trên iOS WebKit
+  // để hệ thống hiện popup xin quyền Micro/Camera thay vì báo lỗi "AudioSession category is not compatible with audio capture"
+  setVoiceCallAudioMode(true);
+
   const preferredConstraints = {
     audio: {
       echoCancellation: true,
@@ -55,7 +77,14 @@ async function acquireUserMedia(isVideo) {
   try {
     return await navigator.mediaDevices.getUserMedia(preferredConstraints);
   } catch (firstErr) {
-    // Dự phòng tối giản nếu thiết bị di động kén tham số ràng buộc camera/mic
+    // Nếu iOS WebKit vừa chuyển trạng thái AudioSession chậm vài ms, đặt lại về 'auto' -> 'play-and-record' rồi gọi lại
+    try {
+      if (typeof navigator !== 'undefined' && navigator.audioSession) {
+        navigator.audioSession.type = 'auto';
+        navigator.audioSession.type = 'play-and-record';
+      }
+    } catch (e) {}
+
     return await navigator.mediaDevices.getUserMedia({
       audio: true,
       video: Boolean(isVideo)
@@ -409,7 +438,8 @@ export default function VideoCall({
         });
       } catch (e) {
         console.error('[WebRTC] Không thể mở micro/camera khi gọi đi:', e);
-        alert('Không thể mở micro hoặc camera. Vui lòng kiểm tra quyền truy cập Micro trên điện thoại: ' + e.message);
+        setVoiceCallAudioMode(false);
+        alert(formatMediaPermissionError(e, isVideoCall));
         cleanupCallRef.current?.();
       } finally {
         startingCallRef.current = false;
@@ -585,6 +615,7 @@ export default function VideoCall({
   const handleAnswerCall = async () => {
     try {
       stopCallRingtone();
+      setVoiceCallAudioMode(true);
       // Bẻ khóa thẻ <audio> đối phương ngay trong cú chạm "Trả lời" (bắt buộc trên iOS Safari & Chrome Mobile)
       primeMediaElement(remoteAudioRef.current);
 
@@ -592,7 +623,6 @@ export default function VideoCall({
       if (!info?.from || !socket) return;
 
       const stream = await acquireUserMedia(info.isVideo);
-      setVoiceCallAudioMode(true);
       localStreamRef.current = stream;
       setLocalStream(stream);
       setMicEnabled(true);
@@ -611,7 +641,8 @@ export default function VideoCall({
       });
     } catch (e) {
       console.error('[WebRTC] Không thể mở micro/camera khi nghe máy:', e);
-      alert('Không thể mở micro hoặc camera. Vui lòng cấp quyền Micro trên điện thoại: ' + e.message);
+      setVoiceCallAudioMode(false);
+      alert(formatMediaPermissionError(e, callInfoRef.current?.isVideo));
       handleDeclineCall();
     }
   };
