@@ -81,8 +81,7 @@ self.addEventListener('push', (event) => {
     return self.registration.showNotification('ChatTikovia', {
       body: 'Bạn có tin nhắn mới',
       icon: APP_ICON,
-      ...(apple ? {} : { badge: STATUS_BAR_BADGE, vibrate: [200, 100, 200], renotify: true }),
-      silent: false,
+      ...(apple ? {} : { badge: STATUS_BAR_BADGE, vibrate: [200, 100, 200], renotify: true, silent: false }),
       tag: `msg-fallback-${Date.now()}`,
       data: { url: '/' }
     });
@@ -211,9 +210,8 @@ async function handlePushPayload(data) {
     await self.registration.showNotification(title || '📞 Cuộc gọi nhỡ', {
       body: data.body || 'Cuộc gọi đến đã kết thúc',
       icon: APP_ICON,
-      ...(apple ? {} : { badge: STATUS_BAR_BADGE, renotify: true, vibrate: [150, 80, 150] }),
+      ...(apple ? {} : { badge: STATUS_BAR_BADGE, renotify: true, vibrate: [150, 80, 150], silent: false }),
       tag: `missed-call-${Date.now()}`,
-      silent: false,
       data: {
         url: data.url || '/',
         conversationId: pushConvId,
@@ -327,15 +325,12 @@ async function handlePushPayload(data) {
     type: isCall ? 'incoming-call' : msgType
   };
 
-  // Trên iOS WebKit: dùng icon đã precache cục bộ (0ms, không chờ kết nối tên miền chéo) và tuyệt đối không truyền actions/vibrate/requireInteraction
+  // Trên iOS WebKit: chỉ truyền đúng các trường chuẩn tối giản (KHÔNG truyền silent/actions/vibrate/timestamp)
+  // để iOS luôn kích hoạt UNNotificationSound.default theo cài đặt Thông báo của máy!
   const options = apple
     ? {
         body: finalBody,
         icon: APP_ICON,
-        dir: 'ltr',
-        lang: 'vi',
-        timestamp: data.timestamp || Date.now(),
-        silent: false,
         tag: notificationTag,
         data: baseData
       }
@@ -486,7 +481,6 @@ self.addEventListener('message', (event) => {
           body: body || 'Đang gọi cho bạn... Chạm để trả lời',
           icon: APP_ICON,
           tag: callTag,
-          silent: false,
           data: callData
         }
       : {

@@ -284,12 +284,18 @@ function ensureChimePool() {
   if (typeof window === 'undefined') return [];
   if (chimeAudioPool.length === 0) {
     try {
-      const uri = getNotificationWavDataUri();
+      const silentUri = getSilentWavDataUri();
+      const chimeUri = getNotificationWavDataUri();
+      const ios = isIOS();
       for (let i = 0; i < 2; i++) {
-        const a = new Audio(uri);
+        // Trên iOS WebKit: khởi tạo bằng WAV câm 0-sample để mở khoá ở chế độ KHÔNG TẮT TIẾNG (muted = false),
+        // vì phát khi muted = true trên WebKit không mở khoá được quyền phát âm thanh thực sự!
+        const a = new Audio(ios ? silentUri : chimeUri);
         a.preload = 'auto';
         a.playsInline = true;
-        a.volume = 1.0;
+        a.muted = false;
+        a.volume = ios ? 0.01 : 1.0;
+        a._hasRealSrc = !ios;
         chimeAudioPool.push(a);
       }
     } catch (e) { }
@@ -351,32 +357,47 @@ export function initAudioUnlock() {
         }
       }
 
-      // Trên iOS WebKit: mỗi phần tử HTMLAudioElement trong chimeAudioPool cần được mở khoá trực tiếp 1 lần ở chế độ câm (muted),
-      // và chỉ chạm vào các phần tử ĐANG TẠM DỪNG (a.paused) + chưa mở khoá (!a._unlocked) để không bao giờ ngắt tiếng chuông đang kêu!
+      // Trên iOS WebKit: bắt buộc mở khoá từng phần tử HTMLAudioElement với muted = false (dùng WAV câm 46-byte không phát tiếng động),
+      // sau khi play() thành công thì gán nguồn chuông WAV thật vào chính thẻ đó -> giữ trọn quyền phát 100% âm lượng!
       const pool = ensureChimePool();
+      const realChimeUri = getNotificationWavDataUri();
       pool.forEach((a) => {
         if (a._unlocked || !a.paused) return;
         try {
-          a.muted = true;
+          if (!a._hasRealSrc) {
+            a.muted = false;
+            a.volume = 0.01;
+          } else {
+            a.muted = true;
+          }
           const p = a.play();
           if (p && typeof p.then === 'function') {
             p.then(() => {
               a.pause();
-              try {
-                a.currentTime = 0;
-              } catch (e) { }
+              if (!a._hasRealSrc) {
+                a.src = realChimeUri;
+                a._hasRealSrc = true;
+                a.load();
+              } else {
+                try {
+                  a.currentTime = 0;
+                } catch (e) { }
+              }
               a.muted = false;
               a.volume = 1.0;
               a._unlocked = true;
               markUnlocked();
             }).catch(() => {
               a.muted = false;
+              a.volume = 1.0;
             });
           } else {
             a.muted = false;
+            a.volume = 1.0;
           }
         } catch (e) {
           a.muted = false;
+          a.volume = 1.0;
         }
       });
     } catch (e) { }
@@ -441,20 +462,27 @@ function playWebAudioNotes(ctx) {
 }
 
 async function tryPlayHtmlChime() {
+  const realUri = getNotificationWavDataUri();
   try {
     const pool = ensureChimePool();
-    const audio = pool.length > 0 ? pool[poolIndex++ % pool.length] : new Audio(getNotificationWavDataUri());
+    const audio = pool.length > 0 ? pool[poolIndex++ % pool.length] : new Audio(realUri);
+    if (!audio._hasRealSrc) {
+      audio.src = realUri;
+      audio._hasRealSrc = true;
+    }
     audio.muted = false;
     audio.volume = 1.0;
     try {
       audio.currentTime = 0;
     } catch (e) { }
     await audio.play();
+    audio._unlocked = true;
     return true;
   } catch (err) {
     try {
-      const freshAudio = new Audio(getNotificationWavDataUri());
+      const freshAudio = new Audio(realUri);
       freshAudio.playsInline = true;
+      freshAudio.muted = false;
       freshAudio.volume = 1.0;
       await freshAudio.play();
       return true;
