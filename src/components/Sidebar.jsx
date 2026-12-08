@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { FiLogOut, FiUsers, FiSearch, FiX, FiPlus, FiMessageSquare, FiCompass, FiBookOpen, FiUser, FiMaximize, FiSun, FiMoon, FiCheckSquare } from 'react-icons/fi';
 import Avatar from './Avatar';
 
@@ -540,7 +541,9 @@ export default function Sidebar({
 
 
       {/* Create Group Modal */}
-      {showCreateGroup && (
+      {showCreateGroup &&
+        typeof document !== 'undefined' &&
+        createPortal(
         <div style={styles.modalOverlay}>
           <div style={styles.modalContent} className="glass-card anim-scale-in create-group-modal">
             <div style={styles.modalHeader}>
@@ -696,7 +699,8 @@ export default function Sidebar({
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
@@ -946,15 +950,16 @@ const styles = {
   // Modal Styles
   modalOverlay: {
     position: 'fixed',
-    top: 0,
-    left: 0,
-    width: '100vw',
-    height: '100vh',
-    background: 'rgba(0,0,0,0.5)',
+    inset: 0,
+    width: '100%',
+    height: 'var(--app-height, 100dvh)',
+    background: 'rgba(0,0,0,0.55)',
+    backdropFilter: 'blur(8px)',
+    WebkitBackdropFilter: 'blur(8px)',
     display: 'flex',
     justifyContent: 'center',
     alignItems: 'center',
-    zIndex: 100
+    zIndex: 9999
   },
   modalContent: {
     width: '450px',

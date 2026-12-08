@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { FiX } from 'react-icons/fi';
 import { styles } from './chatInputStyles';
 import { API_URL } from './chatInputUtils';
@@ -47,9 +48,9 @@ export default function ReminderModal({ open, setShowReminderModal, setShowMoreM
     }
   };
 
-  if (!open) return null;
+  if (!open || typeof document === 'undefined') return null;
 
-  return (
+  return createPortal(
     <div style={styles.modalOverlay}>
       <form onSubmit={handleCreateReminder} style={styles.modalContent} className="glass-card anim-scale-in reminder-modal">
         <div style={styles.modalHeader}>
@@ -84,6 +85,7 @@ export default function ReminderModal({ open, setShowReminderModal, setShowMoreM
           <button type="submit" style={styles.btnPrimary}>Đăng ký Nhắc hẹn</button>
         </div>
       </form>
-    </div>
+    </div>,
+    document.body
   );
 }

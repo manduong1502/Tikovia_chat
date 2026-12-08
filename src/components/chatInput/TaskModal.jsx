@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { FiX } from 'react-icons/fi';
 import { styles } from './chatInputStyles';
 import { API_URL } from './chatInputUtils';
@@ -51,9 +52,9 @@ export default function TaskModal({ open, setShowTaskModal, setShowMoreMenu, tok
     }
   };
 
-  if (!open) return null;
+  if (!open || typeof document === 'undefined') return null;
 
-  return (
+  return createPortal(
     <div style={styles.modalOverlay}>
       <form onSubmit={handleCreateTask} style={styles.modalContent} className="glass-card anim-scale-in task-modal">
         <div style={styles.modalHeader}>
@@ -123,6 +124,7 @@ export default function TaskModal({ open, setShowTaskModal, setShowMoreMenu, tok
           <button type="submit" style={styles.btnPrimary}>Giao việc</button>
         </div>
       </form>
-    </div>
+    </div>,
+    document.body
   );
 }

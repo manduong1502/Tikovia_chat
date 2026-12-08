@@ -450,17 +450,16 @@ export const styles = {
   // Modals
   modalOverlay: {
     position: 'fixed',
-    top: 0,
-    left: 0,
-    width: '100vw',
-    height: '100vh',
-    background: 'rgba(0,0,0,0.4)',
+    inset: 0,
+    width: '100%',
+    height: 'var(--app-height, 100dvh)',
+    background: 'rgba(0,0,0,0.55)',
     backdropFilter: 'blur(8px)',
     WebkitBackdropFilter: 'blur(8px)',
     display: 'flex',
     justifyContent: 'center',
     alignItems: 'center',
-    zIndex: 100
+    zIndex: 9999
   },
   modalContent: {
     width: 'calc(100% - 32px)',

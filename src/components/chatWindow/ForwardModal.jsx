@@ -1,4 +1,5 @@
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { FiX } from 'react-icons/fi';
 import Avatar from '../Avatar';
 import { styles } from './chatWindowStyles';
@@ -18,7 +19,9 @@ export default function ForwardModal({
   onClose,
   onSend
 }) {
-  return (
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
     <div style={styles.modalOverlay} onClick={onClose}>
       <div style={styles.modalContent} onClick={(e) => e.stopPropagation()} className="glass-card anim-scale-in">
         <div style={styles.modalHeader}>
@@ -180,6 +183,7 @@ export default function ForwardModal({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

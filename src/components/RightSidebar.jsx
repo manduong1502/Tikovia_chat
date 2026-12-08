@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { FiX, FiEdit3, FiSearch, FiImage, FiFileText, FiLink, FiDownload, FiChevronLeft, FiUser, FiBell, FiCheckSquare, FiClock } from 'react-icons/fi';
 import Avatar from './Avatar';
 import { getDownloadFileUrl } from './chatWindow/chatWindowUtils';
@@ -164,6 +165,9 @@ export default function RightSidebar({
       .replace(/đ/g, 'd')
       .replace(/Đ/g, 'D')
       .toLowerCase();
+
+  const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+  const BASE_URL = API_URL.endsWith('/api') ? API_URL.slice(0, -4) : API_URL;
 
   const groupAvatarInputRef = useRef(null);
 
@@ -345,9 +349,6 @@ export default function RightSidebar({
       alert(e.message);
     }
   };
-
-  const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
-  const BASE_URL = API_URL.endsWith('/api') ? API_URL.slice(0, -4) : API_URL;
 
   // Quyết định URL tệp hiển thị trực tiếp từ ổ cứng SSD máy chủ
   const getFileUrl = (urlPath) => {
@@ -1047,124 +1048,190 @@ export default function RightSidebar({
             )}
           </div>
         </div>
-      {/* Modal Thêm thành viên */}
-      {showAddMembersModal && (
-        <div style={styles.modalOverlay} onClick={() => { setShowAddMembersModal(false); setMemberSearchQuery(''); setSelectedNewMemberIds([]); }}>
-          <div style={styles.modalContent} onClick={(e) => e.stopPropagation()} className="glass-card anim-scale-in">
-            <div style={styles.modalHeader}>
-              <h3 style={{ margin: 0, fontSize: '0.95rem', color: 'var(--text-primary)' }}>Thêm thành viên</h3>
-              <button 
-                onClick={() => { setShowAddMembersModal(false); setMemberSearchQuery(''); setSelectedNewMemberIds([]); }} 
-                style={styles.modalCloseBtn}
-                className="btn-interactive"
-              >
-                <FiX size={18} />
-              </button>
-            </div>
-            
-            <div style={styles.modalBody}>
-              <div style={styles.searchBox}>
-                <input 
-                  type="text"
-                  placeholder="Lọc nhanh theo tên, tài khoản hoặc SĐT..."
-                  value={memberSearchQuery}
-                  onChange={(e) => setMemberSearchQuery(e.target.value)}
-                  className="input-premium"
-                  style={{ flex: 1, padding: '8px 10px', fontSize: '0.8rem' }}
-                />
+      {/* Modal Thêm thành viên — Render qua Portal thẳng ra document.body để không bị backdrop-filter của RightSidebar đẩy lệch ra ngoài màn hình */}
+      {showAddMembersModal &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            style={styles.modalOverlay}
+            onClick={() => {
+              setShowAddMembersModal(false);
+              setMemberSearchQuery('');
+              setSelectedNewMemberIds([]);
+            }}
+          >
+            <div style={styles.modalContent} onClick={(e) => e.stopPropagation()} className="glass-card anim-scale-in">
+              <div style={styles.modalHeader}>
+                <h3 style={{ margin: 0, fontSize: '0.98rem', color: 'var(--text-primary)' }}>Thêm thành viên vào nhóm</h3>
+                <button
+                  onClick={() => {
+                    setShowAddMembersModal(false);
+                    setMemberSearchQuery('');
+                    setSelectedNewMemberIds([]);
+                  }}
+                  style={styles.modalCloseBtn}
+                  className="btn-interactive"
+                >
+                  <FiX size={18} />
+                </button>
               </div>
 
-              <div style={{
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '8px',
-                maxHeight: '240px',
-                overflowY: 'auto',
-                marginTop: '10px',
-                paddingRight: '4px'
-              }} className="scroll-optimized">
-                {loadingAvailableUsers ? (
-                  <div style={{ color: 'var(--text-secondary)', fontSize: '0.78rem', textAlign: 'center', padding: '14px 0' }}>
-                    Đang tải danh sách tài khoản...
-                  </div>
-                ) : memberSearchResults.length === 0 ? (
-                  <div style={{ color: 'var(--text-muted)', fontSize: '0.78rem', textAlign: 'center', padding: '12px 0' }}>
-                    {memberSearchQuery ? 'Không tìm thấy tài khoản phù hợp' : 'Tất cả nhân viên đều đã ở trong nhóm này'}
-                  </div>
-                ) : (
-                  memberSearchResults.map(u => {
-                    const isChecked = selectedNewMemberIds.includes(u.id);
-                    return (
-                      <div 
-                        key={u.id}
-                        onClick={() => {
-                          setSelectedNewMemberIds(prev => 
-                            prev.includes(u.id) 
-                              ? prev.filter(id => id !== u.id) 
-                              : [...prev, u.id]
-                          );
-                        }}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          padding: '8px 10px',
-                          borderRadius: '8px',
-                          background: isChecked ? 'rgba(99,102,241,0.08)' : 'rgba(255,255,255,0.02)',
-                          border: isChecked ? '1px solid var(--primary)' : '1px solid transparent',
-                          cursor: 'pointer',
-                          transition: 'all 0.15s ease'
-                        }}
-                        className="btn-interactive"
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                          <Avatar url={u.avatarUrl} name={u.displayName} size={30} />
-                          <div style={{ display: 'flex', flexDirection: 'column' }}>
-                            <span style={{ fontSize: '0.8rem', color: 'var(--text-primary)', fontWeight: '600' }}>
-                              {u.displayName}
-                            </span>
-                            <span style={{ fontSize: '0.65rem', color: 'var(--text-secondary)' }}>
-                              @{u.username}
-                            </span>
+              <div style={styles.modalBody}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', fontWeight: '600' }}>
+                    Đã chọn ({selectedNewMemberIds.length}/{availableUsers.length})
+                  </span>
+                  {memberSearchResults.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const allSelected = memberSearchResults.every((u) => selectedNewMemberIds.includes(u.id));
+                        if (allSelected) {
+                          const visibleIds = new Set(memberSearchResults.map((u) => u.id));
+                          setSelectedNewMemberIds((prev) => prev.filter((id) => !visibleIds.has(id)));
+                        } else {
+                          setSelectedNewMemberIds((prev) => {
+                            const next = new Set(prev);
+                            memberSearchResults.forEach((u) => next.add(u.id));
+                            return Array.from(next);
+                          });
+                        }
+                      }}
+                      style={{
+                        background: 'none',
+                        border: 'none',
+                        color: 'var(--primary)',
+                        fontSize: '0.76rem',
+                        fontWeight: '600',
+                        cursor: 'pointer',
+                        padding: '2px 4px'
+                      }}
+                    >
+                      {memberSearchResults.every((u) => selectedNewMemberIds.includes(u.id))
+                        ? 'Bỏ chọn hết'
+                        : 'Chọn tất cả'}
+                    </button>
+                  )}
+                </div>
+
+                <div style={styles.searchBox}>
+                  <input
+                    type="text"
+                    placeholder="Lọc nhanh theo tên, tài khoản hoặc SĐT..."
+                    value={memberSearchQuery}
+                    onChange={(e) => setMemberSearchQuery(e.target.value)}
+                    className="input-premium"
+                    style={{ flex: 1, padding: '8px 10px', fontSize: '0.82rem' }}
+                  />
+                </div>
+
+                <div
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '8px',
+                    maxHeight: '280px',
+                    overflowY: 'auto',
+                    marginTop: '6px',
+                    paddingRight: '4px'
+                  }}
+                  className="scroll-optimized"
+                >
+                  {loadingAvailableUsers ? (
+                    <div style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', textAlign: 'center', padding: '18px 0' }}>
+                      Đang tải danh sách tài khoản...
+                    </div>
+                  ) : memberSearchResults.length === 0 ? (
+                    <div style={{ color: 'var(--text-muted)', fontSize: '0.8rem', textAlign: 'center', padding: '16px 0' }}>
+                      {memberSearchQuery ? 'Không tìm thấy tài khoản phù hợp' : 'Tất cả nhân viên đều đã ở trong nhóm này'}
+                    </div>
+                  ) : (
+                    memberSearchResults.map((u) => {
+                      const isChecked = selectedNewMemberIds.includes(u.id);
+                      return (
+                        <div
+                          key={u.id}
+                          onClick={() => {
+                            setSelectedNewMemberIds((prev) =>
+                              prev.includes(u.id) ? prev.filter((id) => id !== u.id) : [...prev, u.id]
+                            );
+                          }}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            padding: '8px 10px',
+                            borderRadius: '10px',
+                            background: isChecked ? 'rgba(99,102,241,0.12)' : 'rgba(255,255,255,0.03)',
+                            border: isChecked ? '1px solid rgba(99,102,241,0.5)' : '1px solid transparent',
+                            cursor: 'pointer',
+                            transition: 'all 0.15s ease'
+                          }}
+                          className="btn-interactive"
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                            <Avatar url={u.avatarUrl} name={u.displayName} size={34} />
+                            <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+                              <span
+                                style={{
+                                  fontSize: '0.84rem',
+                                  color: 'var(--text-primary)',
+                                  fontWeight: '600',
+                                  whiteSpace: 'nowrap',
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis'
+                                }}
+                              >
+                                {u.displayName}
+                              </span>
+                              <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>
+                                @{u.username}
+                                {u.phone ? ` • ${u.phone}` : ''}
+                              </span>
+                            </div>
                           </div>
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            readOnly
+                            style={{ cursor: 'pointer', width: '16px', height: '16px', accentColor: 'var(--primary)' }}
+                          />
                         </div>
-                        <input 
-                          type="checkbox"
-                          checked={isChecked}
-                          readOnly
-                          style={{ cursor: 'pointer' }}
-                        />
-                      </div>
-                    );
-                  })
-                )}
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+
+              <div style={styles.modalFooter}>
+                <button
+                  onClick={() => {
+                    setShowAddMembersModal(false);
+                    setMemberSearchQuery('');
+                    setSelectedNewMemberIds([]);
+                  }}
+                  style={styles.btnSecondary}
+                  className="btn-interactive"
+                >
+                  Hủy
+                </button>
+                <button
+                  onClick={handleAddMembersSubmit}
+                  disabled={selectedNewMemberIds.length === 0}
+                  style={{
+                    ...styles.btnPrimary,
+                    opacity: selectedNewMemberIds.length === 0 ? 0.5 : 1,
+                    cursor: selectedNewMemberIds.length === 0 ? 'not-allowed' : 'pointer'
+                  }}
+                  className="btn-interactive"
+                >
+                  Xác nhận ({selectedNewMemberIds.length})
+                </button>
               </div>
             </div>
-
-            <div style={styles.modalFooter}>
-              <button 
-                onClick={() => { setShowAddMembersModal(false); setMemberSearchQuery(''); setSelectedNewMemberIds([]); }} 
-                style={styles.btnSecondary}
-                className="btn-interactive"
-              >
-                Hủy
-              </button>
-              <button 
-                onClick={handleAddMembersSubmit} 
-                disabled={selectedNewMemberIds.length === 0}
-                style={{
-                  ...styles.btnPrimary,
-                  opacity: selectedNewMemberIds.length === 0 ? 0.5 : 1,
-                  cursor: selectedNewMemberIds.length === 0 ? 'not-allowed' : 'pointer'
-                }}
-                className="btn-interactive"
-              >
-                Xác nhận ({selectedNewMemberIds.length})
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
       </div>
     </div>
   );
@@ -1714,21 +1781,20 @@ const styles = {
   },
   modalOverlay: {
     position: 'fixed',
-    top: 0,
-    left: 0,
-    width: '100vw',
-    height: '100vh',
-    background: 'rgba(0,0,0,0.4)',
+    inset: 0,
+    width: '100%',
+    height: 'var(--app-height, 100dvh)',
+    background: 'rgba(0,0,0,0.55)',
     backdropFilter: 'blur(8px)',
     WebkitBackdropFilter: 'blur(8px)',
     display: 'flex',
     justifyContent: 'center',
     alignItems: 'center',
-    zIndex: 1000
+    zIndex: 9999
   },
   modalContent: {
     width: 'calc(100% - 32px)',
-    maxWidth: '350px',
+    maxWidth: '400px',
     padding: '20px',
     background: 'var(--bg-glass-active)',
     backdropFilter: 'blur(24px)',
