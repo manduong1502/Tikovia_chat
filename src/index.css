@@ -576,8 +576,10 @@ input::placeholder, textarea::placeholder {
   to { transform: translateY(0); opacity: 1; }
 }
 
-/* Show hover menu button next to bubble on hover */
-.message-row-hover:hover .hover-menu-btn-desktop {
+/* Show hover menu button next to bubble on hover — kèm cầu nối vô hình liền mạch để di chuột qua không bao giờ mất menu */
+.message-row-hover:hover .hover-menu-btn-desktop,
+.hover-menu-btn-desktop:hover,
+.hover-menu-btn-desktop.is-open {
   opacity: 1 !important;
   pointer-events: auto !important;
 }
@@ -586,7 +588,14 @@ input::placeholder, textarea::placeholder {
 .hover-menu-btn-desktop {
   opacity: 0;
   pointer-events: none !important;
-  transition: opacity 0.05s linear;
+  transition: opacity 0.12s ease;
+}
+
+@media (hover: hover) {
+  .inline-action-btn:hover {
+    background: rgba(255, 255, 255, 0.11) !important;
+    color: var(--text-primary) !important;
+  }
 }
 
 /* Trên di động/cảm ứng: Ẩn thanh hover desktop (đã có nhấn giữ 400ms mở menu đầy đủ), tránh chiếm chỗ hoặc cắt bong bóng chat */
@@ -672,6 +681,18 @@ input::placeholder, textarea::placeholder {
   box-shadow: var(--shadow-sm) !important;
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
+}
+
+/* Viền đỏ hồng nổi bật cho tin nhắn đang được ghim trong phòng chat */
+.bubble-pinned-highlight {
+  border: 1.5px solid #f43f5e !important;
+  box-shadow: 0 0 0 1px rgba(244, 63, 94, 0.28), 0 6px 18px -4px rgba(244, 63, 94, 0.28) !important;
+}
+
+/* Hiệu ứng nháy sáng dẫn hướng khi bấm từ thanh Danh sách ghim nhảy tới tin nhắn */
+.bubble-jump-highlight {
+  border: 2px solid #fb7185 !important;
+  box-shadow: 0 0 0 3px rgba(244, 63, 94, 0.45), 0 10px 28px -4px rgba(244, 63, 94, 0.45) !important;
 }
 
 /* Grouped Message Border Radius Tweaks */

@@ -29,6 +29,8 @@ function MessageItem({
   isTimeShown,
   isSearchMatch,
   isActiveSearchMatch,
+  isJumpHighlighted,
+  readBy,
   actions
 }) {
   const totalReactions = msg.reactions?.length || 0;
@@ -39,6 +41,7 @@ function MessageItem({
   const reactionTypes = Object.keys(reactionCounts).sort((a, b) => reactionCounts[b] - reactionCounts[a]);
 
   const isSingle = isGroupStart && isGroupEnd;
+  const isPinnedActive = Boolean(msg.isPinned && !msg.isRecalled);
 
   return (
     <React.Fragment>
@@ -73,6 +76,27 @@ function MessageItem({
         )}
         <div style={styles.messageContentWrapper}>
           {senderName != null && <span style={styles.senderLabel}>{senderName}</span>}
+          {isPinnedActive && (
+            <div
+              style={{
+                alignSelf: isMe ? 'flex-end' : 'flex-start',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '4px',
+                padding: '1px 8px',
+                borderRadius: '999px',
+                background: 'rgba(244, 63, 94, 0.14)',
+                border: '1px solid rgba(244, 63, 94, 0.35)',
+                color: '#fda4af',
+                fontSize: '0.66rem',
+                fontWeight: '600',
+                marginBottom: '2px'
+              }}
+            >
+              <BsPinAngle size={10} style={{ transform: 'rotate(45deg)' }} />
+              <span>Đã ghim</span>
+            </div>
+          )}
           
           <div style={{
             ...styles.bubbleWrapper,
@@ -96,7 +120,7 @@ function MessageItem({
                       ? (isGroupStart ? 'bubble-group-sent-start' : isGroupEnd ? 'bubble-group-sent-end' : 'bubble-group-sent-middle')
                       : (isGroupStart ? 'bubble-group-received-start' : isGroupEnd ? 'bubble-group-received-end' : 'bubble-group-received-middle'))
                   : ''
-              }`}
+              } ${isPinnedActive ? 'bubble-pinned-highlight' : ''} ${isJumpHighlighted ? 'bubble-jump-highlight' : ''}`}
               onContextMenu={(e) => {
                 e.preventDefault();
                 if (msg.status === 'sending' || msg.isRecalled) return;
@@ -142,183 +166,202 @@ function MessageItem({
               <MessageContent msg={msg} isMe={isMe} userId={userId} actions={actions} />
             </div>
 
-            {/* Options Trigger Buttons next to bubble (Desktop hover only - zero layout footprint) */}
+            {/* Options Trigger Buttons next to bubble — bọc vùng đệm vô hình liền mạch với bong bóng để di chuột sang bấm cực dễ */}
             {!msg.isRecalled && msg.status !== 'sending' && (
-              <div 
+              <div
                 style={{
                   position: 'absolute',
                   top: '50%',
                   transform: 'translateY(-50%)',
                   ...(isMe
-                    ? { right: 'calc(100% + 8px)', left: 'auto' }
-                    : { left: 'calc(100% + 8px)', right: 'auto' }),
+                    ? { right: '100%', left: 'auto', padding: '12px 8px 12px 14px' }
+                    : { left: '100%', right: 'auto', padding: '12px 14px 12px 8px' }),
                   display: 'flex',
                   alignItems: 'center',
-                  gap: '2px',
-                  background: 'var(--bg-glass-active)',
-                  backdropFilter: 'blur(8px)',
-                  WebkitBackdropFilter: 'blur(8px)',
-                  border: '1px solid var(--border-color)',
-                  padding: '2px 4px',
-                  borderRadius: '20px',
-                  boxShadow: 'var(--shadow-sm)',
-                  pointerEvents: 'auto',
-                  whiteSpace: 'nowrap',
-                  zIndex: 15,
-                  transition: 'opacity 0.05s linear'
+                  zIndex: 15
                 }}
-                className="hover-menu-btn-desktop"
+                className={`hover-menu-btn-desktop${isReactPickerOpen ? ' is-open' : ''}`}
               >
-                {/* 1. Emoji Reaction Button */}
-                <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-                  <button 
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      actions.setReactPicker(isReactPickerOpen ? null : msg.id);
-                    }}
-                    style={styles.inlineActionBtn}
-                    className="btn-interactive"
-                    title="Thả cảm xúc"
-                  >
-                    <FiSmile size={14} />
-                  </button>
-                  {/* Inline emoji picker popup */}
-                  {isReactPickerOpen && (
-                    <div 
-                      style={{
-                        position: 'absolute',
-                        bottom: '100%',
-                        left: '50%',
-                        transform: 'translateX(-50%)',
-                        marginBottom: '8px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        background: 'rgba(17, 21, 32, 0.95)',
-                        backdropFilter: 'blur(16px)',
-                        WebkitBackdropFilter: 'blur(16px)',
-                        border: '1px solid rgba(255, 255, 255, 0.08)',
-                        padding: '4px 8px',
-                        borderRadius: '20px',
-                        gap: '6px',
-                        zIndex: 1000,
-                        boxShadow: '0 8px 32px rgba(0, 0, 0, 0.5)'
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '3px',
+                    background: 'var(--bg-glass-active)',
+                    backdropFilter: 'blur(10px)',
+                    WebkitBackdropFilter: 'blur(10px)',
+                    border: '1px solid var(--border-color)',
+                    padding: '4px 6px',
+                    borderRadius: '22px',
+                    boxShadow: 'var(--shadow-sm)',
+                    whiteSpace: 'nowrap'
+                  }}
+                >
+                  {/* 1. Emoji Reaction Button */}
+                  <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        actions.setReactPicker(isReactPickerOpen ? null : msg.id);
                       }}
-                      onClick={(e) => e.stopPropagation()}
+                      style={styles.inlineActionBtn}
+                      className="inline-action-btn btn-interactive"
+                      title="Thả cảm xúc"
                     >
-                      {REACTION_EMOJIS.map(emoji => (
-                        <button
-                          key={emoji}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            spawnReactionBurst(emoji, e.clientX, e.clientY);
-                            actions.toggleReaction(msg.id, emoji);
-                            actions.setReactPicker(null);
-                          }}
+                      <FiSmile size={16} />
+                    </button>
+                    {/* Inline emoji picker popup — dùng paddingBottom thay vì marginBottom để nối liền vùng hover */}
+                    {isReactPickerOpen && (
+                      <div
+                        style={{
+                          position: 'absolute',
+                          bottom: '100%',
+                          left: '50%',
+                          transform: 'translateX(-50%)',
+                          paddingBottom: '10px',
+                          zIndex: 1000
+                        }}
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div
                           style={{
-                            background: 'none',
-                            border: 'none',
-                            fontSize: '1.2rem',
-                            cursor: 'pointer',
-                            padding: '2px',
-                            transition: 'transform 0.15s ease'
+                            display: 'flex',
+                            alignItems: 'center',
+                            background: 'rgba(17, 21, 32, 0.96)',
+                            backdropFilter: 'blur(16px)',
+                            WebkitBackdropFilter: 'blur(16px)',
+                            border: '1px solid rgba(255, 255, 255, 0.1)',
+                            padding: '5px 8px',
+                            borderRadius: '22px',
+                            gap: '4px',
+                            boxShadow: '0 10px 30px rgba(0, 0, 0, 0.55)'
                           }}
-                          className="hover-scale btn-interactive"
                         >
-                          {emoji}
-                        </button>
-                      ))}
-                    </div>
+                          {REACTION_EMOJIS.map((emoji) => (
+                            <button
+                              key={emoji}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                spawnReactionBurst(emoji, e.clientX, e.clientY);
+                                actions.toggleReaction(msg.id, emoji);
+                                actions.setReactPicker(null);
+                              }}
+                              style={{
+                                background: 'none',
+                                border: 'none',
+                                fontSize: '1.25rem',
+                                cursor: 'pointer',
+                                width: '32px',
+                                height: '32px',
+                                borderRadius: '50%',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center'
+                              }}
+                              className="inline-action-btn btn-interactive"
+                            >
+                              {emoji}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 2. Copy Text Button (Only for text type) */}
+                  {msg.type === 'text' && (
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        navigator.clipboard.writeText(msg.content);
+                      }}
+                      style={styles.inlineActionBtn}
+                      className="inline-action-btn btn-interactive"
+                      title="Sao chép"
+                    >
+                      <FiCopy size={15} />
+                    </button>
                   )}
-                </div>
 
-                {/* 2. Copy Text Button (Only for text type) */}
-                {msg.type === 'text' && (
-                  <button 
+                  {/* 3. Reply Button */}
+                  <button
                     onClick={(e) => {
                       e.stopPropagation();
-                      navigator.clipboard.writeText(msg.content);
+                      actions.reply(msg);
                     }}
                     style={styles.inlineActionBtn}
-                    className="btn-interactive"
-                    title="Sao chép"
+                    className="inline-action-btn btn-interactive"
+                    title="Trả lời"
                   >
-                    <FiCopy size={14} />
+                    <FiCornerUpLeft size={16} />
                   </button>
-                )}
 
-                {/* 3. Reply Button */}
-                <button 
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    actions.reply(msg);
-                  }}
-                  style={styles.inlineActionBtn}
-                  className="btn-interactive"
-                  title="Trả lời"
-                >
-                  <FiCornerUpLeft size={14} />
-                </button>
-
-                {/* 4. Forward Button */}
-                <button 
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    actions.forward(msg);
-                  }}
-                  style={styles.inlineActionBtn}
-                  className="btn-interactive"
-                  title="Chuyển tiếp"
-                >
-                  <FiShare2 size={14} />
-                </button>
-
-                {/* 5. Pin Button */}
-                <button 
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    actions.pin(msg.id);
-                  }}
-                  style={styles.inlineActionBtn}
-                  className="btn-interactive"
-                  title={msg.isPinned ? "Bỏ ghim" : "Ghim"}
-                >
-                  <BsPinAngle size={14} style={{ transform: msg.isPinned ? 'rotate(45deg)' : 'none' }} />
-                </button>
-
-                {/* 6. Edit Button (Only for own text messages) */}
-                {isMe && msg.type === 'text' && (
-                  <button 
+                  {/* 4. Forward Button */}
+                  <button
                     onClick={(e) => {
                       e.stopPropagation();
-                      actions.edit(msg);
+                      actions.forward(msg);
                     }}
                     style={styles.inlineActionBtn}
-                    className="btn-interactive"
-                    title="Sửa tin nhắn"
+                    className="inline-action-btn btn-interactive"
+                    title="Chuyển tiếp"
                   >
-                    <FiEdit3 size={14} />
+                    <FiShare2 size={15} />
                   </button>
-                )}
 
-                {/* 7. Recall Button (Only for own messages) */}
-                {isMe && (
-                  <button 
+                  {/* 5. Pin Button */}
+                  <button
                     onClick={(e) => {
                       e.stopPropagation();
-                      if (confirm('Bạn có chắc muốn thu hồi tin nhắn này đối với mọi người?')) {
-                        actions.recall(msg.id);
-                      }
+                      actions.pin(msg.id);
                     }}
                     style={{
                       ...styles.inlineActionBtn,
-                      color: 'var(--danger)'
+                      ...(msg.isPinned
+                        ? { color: '#fb7185', background: 'rgba(244, 63, 94, 0.14)' }
+                        : {})
                     }}
-                    className="btn-interactive"
-                    title="Gỡ tin nhắn"
+                    className="inline-action-btn btn-interactive"
+                    title={msg.isPinned ? 'Bỏ ghim' : 'Ghim tin nhắn'}
                   >
-                    <FiTrash2 size={14} />
+                    <BsPinAngle size={15} style={{ transform: msg.isPinned ? 'rotate(45deg)' : 'none' }} />
                   </button>
-                )}
+
+                  {/* 6. Edit Button (Only for own text messages) */}
+                  {isMe && msg.type === 'text' && (
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        actions.edit(msg);
+                      }}
+                      style={styles.inlineActionBtn}
+                      className="inline-action-btn btn-interactive"
+                      title="Sửa tin nhắn"
+                    >
+                      <FiEdit3 size={15} />
+                    </button>
+                  )}
+
+                  {/* 7. Recall Button (Only for own messages) */}
+                  {isMe && (
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (confirm('Bạn có chắc muốn thu hồi tin nhắn này đối với mọi người?')) {
+                          actions.recall(msg.id);
+                        }
+                      }}
+                      style={{
+                        ...styles.inlineActionBtn,
+                        color: 'var(--danger)'
+                      }}
+                      className="inline-action-btn btn-interactive"
+                      title="Gỡ tin nhắn"
+                    >
+                      <FiTrash2 size={15} />
+                    </button>
+                  )}
+                </div>
               </div>
             )}
 
@@ -475,6 +518,30 @@ function MessageItem({
           )}
         </div>
       </div>
+
+      {/* Dãy ảnh đại diện thu nhỏ của những người đã đọc tới tin nhắn này (kiểu Messenger) */}
+      {readBy && readBy.length > 0 && (
+        <div
+          style={styles.readReceiptsRow}
+          title={`Đã xem bởi ${readBy.map((r) => r.name).join(', ')}`}
+        >
+          {readBy.slice(0, 5).map((reader) => (
+            <Avatar
+              key={reader.id}
+              url={reader.avatarUrl}
+              name={reader.name}
+              size={16}
+              style={{
+                border: '1.5px solid var(--bg-primary)',
+                boxShadow: '0 1px 3px rgba(0,0,0,0.35)'
+              }}
+            />
+          ))}
+          {readBy.length > 5 && (
+            <span style={styles.readReceiptExtraBadge}>+{readBy.length - 5}</span>
+          )}
+        </div>
+      )}
     </React.Fragment>
   );
 }

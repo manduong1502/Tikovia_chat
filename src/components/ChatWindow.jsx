@@ -86,6 +86,7 @@ function ChatWindow({
   className,
   onImageClick,
   fetchOlderMessages,
+  onEnsureMessageLoaded,
   hasMoreMessages,
   isLoadingOlder,
   socket = null
@@ -314,14 +315,160 @@ function ChatWindow({
     return map;
   }, [conversation?.members]);
 
-  // Lọc các tin nhắn được ghim
-  const pinnedMessages = useMemo(() => messages.filter(m => m.isPinned), [messages]);
+  // Danh sách toàn bộ tin nhắn đang được ghim trong phòng (kết hợp API chuyên biệt + tin nhắn realtime trong bộ nhớ)
+  const [serverPinnedMessages, setServerPinnedMessages] = useState([]);
+  const [jumpHighlightMsgId, setJumpHighlightMsgId] = useState(null);
+  const jumpHighlightTimerRef = useRef(null);
+
+  useEffect(() => {
+    setJumpHighlightMsgId(null);
+    if (jumpHighlightTimerRef.current) {
+      clearTimeout(jumpHighlightTimerRef.current);
+      jumpHighlightTimerRef.current = null;
+    }
+    if (!convId || !token) {
+      setServerPinnedMessages([]);
+      return;
+    }
+    let cancelled = false;
+    fetch(`${API_URL}/chat/conversations/${convId}/pinned`, {
+      headers: { Authorization: `Bearer ${token}` }
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && Array.isArray(data)) {
+          setServerPinnedMessages(data);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [convId, token]);
+
+  useEffect(() => {
+    if (!socket || !convId) return;
+    const handlePinToggled = ({ messageId, isPinned, message } = {}) => {
+      if (!messageId) return;
+      if (message?.conversationId && message.conversationId !== convId) return;
+      setServerPinnedMessages((prev) => {
+        const filtered = prev.filter((m) => m.id !== messageId);
+        if (isPinned && message && !message.isRecalled) {
+          return [message, ...filtered];
+        }
+        return filtered;
+      });
+    };
+    const handleMessagePinned = (updatedMsg) => {
+      if (!updatedMsg?.id) return;
+      if (updatedMsg.conversationId && updatedMsg.conversationId !== convId) return;
+      setServerPinnedMessages((prev) => {
+        const filtered = prev.filter((m) => m.id !== updatedMsg.id);
+        if (updatedMsg.isPinned && !updatedMsg.isRecalled) {
+          return [updatedMsg, ...filtered];
+        }
+        return filtered;
+      });
+    };
+    const handleRecalled = ({ messageId } = {}) => {
+      if (!messageId) return;
+      setServerPinnedMessages((prev) => prev.filter((m) => m.id !== messageId));
+    };
+    const handleEdited = (editedMsg) => {
+      if (!editedMsg?.id) return;
+      setServerPinnedMessages((prev) =>
+        prev.map((m) => (m.id === editedMsg.id ? { ...m, ...editedMsg, sender: editedMsg.sender || m.sender } : m))
+      );
+    };
+
+    socket.on('message-pin-toggled', handlePinToggled);
+    socket.on('message-pinned', handleMessagePinned);
+    socket.on('message-recalled', handleRecalled);
+    socket.on('message-edited', handleEdited);
+    return () => {
+      socket.off('message-pin-toggled', handlePinToggled);
+      socket.off('message-pinned', handleMessagePinned);
+      socket.off('message-recalled', handleRecalled);
+      socket.off('message-edited', handleEdited);
+    };
+  }, [socket, convId]);
+
+  const pinnedMessages = useMemo(() => {
+    const map = new Map();
+    serverPinnedMessages.forEach((m) => {
+      if (m?.id && m.isPinned && !m.isRecalled) {
+        map.set(m.id, m);
+      }
+    });
+    messages.forEach((m) => {
+      if (!m?.id) return;
+      if (m.isPinned && !m.isRecalled) {
+        const prev = map.get(m.id);
+        map.set(m.id, prev ? { ...prev, ...m, sender: m.sender || prev.sender } : m);
+      } else if (map.has(m.id)) {
+        map.delete(m.id);
+      }
+    });
+    return Array.from(map.values()).sort((a, b) => {
+      const ta = new Date(a.pinnedAt || a.createdAt).getTime() || 0;
+      const tb = new Date(b.pinnedAt || b.createdAt).getTime() || 0;
+      return tb - ta;
+    });
+  }, [serverPinnedMessages, messages]);
+
+  // Tính danh sách người đã đọc tới từng tin nhắn (mỗi thành viên chỉ hiện 1 avatar thu nhỏ tại tin nhắn mới nhất họ đã xem giống Messenger)
+  const readersByMessageId = useMemo(() => {
+    const map = new Map();
+    const members = conversation?.members;
+    if (!Array.isArray(members) || members.length === 0 || messages.length === 0) {
+      return map;
+    }
+    const msgTimes = messages.map((m) =>
+      m.status === 'sending' ? Number.POSITIVE_INFINITY : new Date(m.createdAt).getTime()
+    );
+    for (const member of members) {
+      const memberUserId = member?.user?.id;
+      if (
+        !memberUserId ||
+        memberUserId === user?.id ||
+        memberUserId === '00000000-0000-0000-0000-000000000000' ||
+        memberUserId === '00000000-0000-0000-0000-000000000001'
+      ) {
+        continue;
+      }
+      const readTs = member.lastReadAt ? new Date(member.lastReadAt).getTime() : 0;
+      if (!readTs) continue;
+      for (let idx = messages.length - 1; idx >= 0; idx--) {
+        if (msgTimes[idx] <= readTs) {
+          const targetMsg = messages[idx];
+          if (targetMsg.senderId !== memberUserId) {
+            const readerEntry = {
+              id: memberUserId,
+              name:
+                member.nickname ||
+                member.user.displayName ||
+                member.user.username ||
+                'Thành viên',
+              avatarUrl: member.user.avatarUrl || null
+            };
+            const list = map.get(targetMsg.id);
+            if (list) list.push(readerEntry);
+            else map.set(targetMsg.id, [readerEntry]);
+          }
+          break;
+        }
+      }
+    }
+    return map;
+  }, [messages, conversation?.members, user?.id]);
 
   // Giá trị mới nhất cho các hàm thao tác ổn định (actions) đọc qua ref → hàm không đổi danh tính giữa các lần render
   const latestRef = useRef({});
   latestRef.current = {
     conversation,
     token,
+    messages,
+    onEnsureMessageLoaded,
     onToggleReaction,
     onPinMessage,
     onRecallMessage,
@@ -329,6 +476,55 @@ function ChatWindow({
     onStartCall,
     onImageClick
   };
+
+  const triggerJumpHighlight = useCallback((msgId) => {
+    if (jumpHighlightTimerRef.current) clearTimeout(jumpHighlightTimerRef.current);
+    setJumpHighlightMsgId(msgId);
+    jumpHighlightTimerRef.current = setTimeout(() => {
+      setJumpHighlightMsgId(null);
+      jumpHighlightTimerRef.current = null;
+    }, 2400);
+  }, []);
+
+  const handleSelectPinnedMessage = useCallback(
+    async (targetMsgId) => {
+      if (!targetMsgId) return;
+      stickToBottomRef.current = false;
+      if (trimTimerRef.current) {
+        clearTimeout(trimTimerRef.current);
+        trimTimerRef.current = null;
+      }
+
+      let el = document.getElementById(`msg-${targetMsgId}`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        triggerJumpHighlight(targetMsgId);
+        return;
+      }
+
+      const currentMsgs = latestRef.current.messages || [];
+      if (!currentMsgs.some((m) => m.id === targetMsgId) && latestRef.current.onEnsureMessageLoaded) {
+        await latestRef.current.onEnsureMessageLoaded(targetMsgId);
+      }
+
+      setWindowState((s) => ({
+        ...s,
+        size: Math.max(s.size, (s.messages?.length || 0) + 20)
+      }));
+
+      for (let attempt = 0; attempt < 8; attempt++) {
+        await new Promise((r) => requestAnimationFrame(() => setTimeout(r, attempt === 0 ? 16 : 35)));
+        el = document.getElementById(`msg-${targetMsgId}`);
+        if (el) {
+          stickToBottomRef.current = false;
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          triggerJumpHighlight(targetMsgId);
+          break;
+        }
+      }
+    },
+    [triggerJumpHighlight]
+  );
 
   // Ảnh tải xong làm khung chat cao thêm → nếu đang bám đáy thì kéo xuống đáy, tránh "trôi" lên giữa chừng
   const handleMediaLoaded = useCallback(() => {
@@ -459,7 +655,10 @@ function ChatWindow({
       },
       edit: (msg) => setEditingMsg(msg),
       recall: (msgId) => latestRef.current.onRecallMessage(msgId),
-      deleteForMe: (msgId) => latestRef.current.onDeleteMessage(msgId),
+      deleteForMe: (msgId) => {
+        setServerPinnedMessages((prev) => prev.filter((m) => m.id !== msgId));
+        latestRef.current.onDeleteMessage(msgId);
+      },
       imageClick: (url) => {
         const { onImageClick: openImage } = latestRef.current;
         if (openImage) {
@@ -713,7 +912,14 @@ function ChatWindow({
       )}
 
       {/* Pinned Messages Banner */}
-      {pinnedMessages.length > 0 && <PinnedBanner pinnedMessages={pinnedMessages} />}
+      {pinnedMessages.length > 0 && (
+        <PinnedBanner
+          pinnedMessages={pinnedMessages}
+          getSenderName={getSenderName}
+          onSelectPinned={handleSelectPinnedMessage}
+          onUnpinMessage={(msgId) => onPinMessage(msgId, conversation.id)}
+        />
+      )}
 
       {/* Messages Feed */}
       <div 
@@ -756,6 +962,8 @@ function ChatWindow({
                 isTimeShown={manuallyShownTimes.has(msg.id)}
                 isSearchMatch={searchMatchIds.has(msg.id)}
                 isActiveSearchMatch={activeSearchMatchId !== undefined && activeSearchMatchId === msg.id}
+                isJumpHighlighted={jumpHighlightMsgId === msg.id}
+                readBy={readersByMessageId.get(msg.id) || null}
                 actions={actions}
               />
             );

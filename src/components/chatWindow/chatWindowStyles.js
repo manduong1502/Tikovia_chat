@@ -817,12 +817,39 @@ export const styles = {
     background: 'none',
     border: 'none',
     color: 'var(--text-secondary)',
-    padding: '5px',
+    width: '32px',
+    height: '32px',
+    padding: 0,
     borderRadius: '50%',
     cursor: 'pointer',
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
-    transition: 'all 0.15s ease'
+    flexShrink: 0,
+    transition: 'background-color 0.14s ease, color 0.14s ease, transform 0.1s ease'
+  },
+  readReceiptsRow: {
+    alignSelf: 'flex-end',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: '3px',
+    marginTop: '-6px',
+    marginBottom: '6px',
+    paddingRight: '2px',
+    minHeight: '16px'
+  },
+  readReceiptExtraBadge: {
+    fontSize: '0.62rem',
+    fontWeight: '700',
+    color: 'var(--text-secondary)',
+    background: 'var(--bg-surface)',
+    border: '1px solid var(--border-color)',
+    borderRadius: '999px',
+    padding: '0 5px',
+    height: '16px',
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center'
   }
 };

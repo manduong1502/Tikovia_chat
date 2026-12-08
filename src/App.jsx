@@ -425,22 +425,25 @@ export default function App() {
     newSocket.on('receive-message', (newMessage) => {
       const activeConv = activeConversationRef.current;
       const isChatVisible = window.innerWidth > 768 || mobileActiveViewRef.current === 'chat';
-      const isViewingThisConv = Boolean(activeConv && activeConv.id === newMessage.conversationId && isChatVisible);
+      const isConvOpenOnScreen = Boolean(activeConv && activeConv.id === newMessage.conversationId && isChatVisible);
+      const isViewingThisConv = Boolean(isConvOpenOnScreen && document.visibilityState === 'visible');
 
-      if (isViewingThisConv) {
-        const nowIso = new Date().toISOString();
-        setLastReadTimestamps((prev) => {
-          const updated = { ...prev, [newMessage.conversationId]: nowIso };
-          localStorage.setItem('chat_last_read_timestamps', JSON.stringify(updated));
-          return updated;
-        });
+      if (isConvOpenOnScreen) {
+        if (isViewingThisConv) {
+          const nowIso = new Date().toISOString();
+          setLastReadTimestamps((prev) => {
+            const updated = { ...prev, [newMessage.conversationId]: nowIso };
+            localStorage.setItem('chat_last_read_timestamps', JSON.stringify(updated));
+            return updated;
+          });
 
-        // Đồng bộ trạng thái đã đọc lên server khi đang mở xem trực tiếp
-        if (newMessage.senderId !== user.id) {
-          fetch(`${API_URL}/chat/conversations/${newMessage.conversationId}/read`, {
-            method: 'POST',
-            headers: { Authorization: `Bearer ${token}` }
-          }).catch(() => {});
+          // Đồng bộ trạng thái đã đọc lên server khi đang mở xem trực tiếp
+          if (newMessage.senderId !== user.id) {
+            fetch(`${API_URL}/chat/conversations/${newMessage.conversationId}/read`, {
+              method: 'POST',
+              headers: { Authorization: `Bearer ${token}` }
+            }).catch(() => {});
+          }
         }
 
         setMessages((prev) => {
@@ -584,6 +587,29 @@ export default function App() {
           conversationId
         });
       }
+    });
+
+    // Cập nhật realtime thời điểm đã đọc của từng thành viên trong phòng để hiển thị ảnh đại diện "Đã xem" kiểu Messenger
+    newSocket.on('member-read', ({ conversationId, userId: readerId, lastReadAt } = {}) => {
+      if (!conversationId || !readerId || !lastReadAt) return;
+      const nextTs = new Date(lastReadAt).getTime();
+      if (!nextTs) return;
+
+      const updateConvMembersRead = (conv) => {
+        if (!conv || conv.id !== conversationId || !Array.isArray(conv.members)) return conv;
+        let changed = false;
+        const nextMembers = conv.members.map((m) => {
+          if (m.user?.id !== readerId) return m;
+          const prevTs = m.lastReadAt ? new Date(m.lastReadAt).getTime() : 0;
+          if (prevTs >= nextTs) return m;
+          changed = true;
+          return { ...m, lastReadAt };
+        });
+        return changed ? { ...conv, members: nextMembers } : conv;
+      };
+
+      setConversations((prev) => prev.map(updateConvMembersRead));
+      setActiveConversation((prev) => updateConvMembersRead(prev));
     });
 
     newSocket.on('conversation-removed', ({ conversationId }) => {
@@ -1033,6 +1059,79 @@ export default function App() {
     }
   }, [token, API_URL]);
 
+  // Nạp tự động lịch sử cho tới khi gặp tin nhắn mục tiêu (phục vụ bấm thanh ghim tự cuộn tới tin ghim cũ giống Zalo)
+  const ensureMessageLoaded = useCallback(
+    async (targetMsgId) => {
+      if (!targetMsgId) return false;
+      if (messagesRef.current.some((m) => m.id === targetMsgId)) return true;
+      const activeConv = activeConversationRef.current;
+      if (!activeConv || !token || !hasMoreMessagesRef.current) return false;
+
+      while (loadingOlderRef.current) {
+        await new Promise((r) => setTimeout(r, 40));
+      }
+      if (messagesRef.current.some((m) => m.id === targetMsgId)) return true;
+
+      loadingOlderRef.current = true;
+      setIsLoadingOlder(true);
+      const convIdAtStart = activeConv.id;
+      let cursorId = messagesRef.current[0]?.id;
+      const collectedOlder = [];
+      let found = false;
+
+      try {
+        for (let batch = 0; batch < 15 && cursorId; batch++) {
+          const res = await fetch(
+            `${API_URL}/chat/conversations/${convIdAtStart}/messages?before=${cursorId}&limit=100`,
+            { headers: { Authorization: `Bearer ${token}` } }
+          );
+          if (!res.ok || activeConversationRef.current?.id !== convIdAtStart) break;
+          const data = await res.json();
+          if (!Array.isArray(data) || data.length === 0) {
+            hasMoreMessagesRef.current = false;
+            setHasMoreMessages(false);
+            break;
+          }
+          collectedOlder.unshift(...data);
+          cursorId = data[0]?.id;
+          if (data.some((m) => m.id === targetMsgId)) {
+            found = true;
+          }
+          if (data.length < 100) {
+            hasMoreMessagesRef.current = false;
+            setHasMoreMessages(false);
+            break;
+          }
+          if (found) break;
+        }
+
+        if (collectedOlder.length > 0 && activeConversationRef.current?.id === convIdAtStart) {
+          setMessages((prev) => {
+            const existingIds = new Set(prev.map((m) => m.id));
+            const uniqueOlder = [];
+            for (const m of collectedOlder) {
+              if (m?.id && !existingIds.has(m.id)) {
+                existingIds.add(m.id);
+                uniqueOlder.push(m);
+              }
+            }
+            const next = uniqueOlder.length > 0 ? [...uniqueOlder, ...prev] : prev;
+            messagesRef.current = next;
+            return next;
+          });
+        }
+      } catch (e) {
+        console.error('Lỗi tải lịch sử tới tin nhắn ghim:', e);
+      } finally {
+        loadingOlderRef.current = false;
+        setIsLoadingOlder(false);
+      }
+
+      return found || messagesRef.current.some((m) => m.id === targetMsgId);
+    },
+    [token, API_URL]
+  );
+
   const handleSendMessage = useCallback(
     (messageData) => {
       const tempId = 'temp-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7);
@@ -1414,6 +1513,7 @@ export default function App() {
             className={mobileActiveView === 'chat' ? 'mobile-show-chat' : 'mobile-hide-chat'}
             onImageClick={handleOpenLightbox}
             fetchOlderMessages={fetchOlderMessages}
+            onEnsureMessageLoaded={ensureMessageLoaded}
             hasMoreMessages={hasMoreMessages}
             isLoadingOlder={isLoadingOlder}
           />
