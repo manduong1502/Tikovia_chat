@@ -504,26 +504,72 @@ self.addEventListener('message', (event) => {
     if (event.waitUntil) event.waitUntil(task);
   } else if (event.data?.type === 'SHOW_LOCAL_NOTIFICATION' && event.data.title) {
     const { title, body, conversationId, messageId, tag } = event.data;
-    const task = self.registration
-      .showNotification(title, {
-        body: body || 'Bạn có tin nhắn mới',
-        icon: APP_ICON,
-        badge: STATUS_BAR_BADGE,
-        tag: tag || `local-${conversationId || 'msg'}-${Date.now()}`,
-        silent: false,
-        renotify: true,
-        vibrate: [220, 100, 220],
-        data: {
-          url: '/',
-          conversationId: conversationId || null,
-          messageId: messageId || null,
-          messageIds: messageId ? [messageId] : [],
-          lines: body ? [body] : [],
-          count: 1,
-          type: 'message'
-        }
-      })
-      .catch(() => {});
+    const apple = isAppleWebKitPush();
+    const task = (async () => {
+      const existing = await self.registration.getNotifications().catch(() => []);
+      // Nếu gói Web Push từ FCM/APNs đã kịp hiển thị đúng messageId này rồi thì bỏ qua để không bao giờ kêu 2 lần
+      if (
+        messageId &&
+        existing.some(
+          (n) =>
+            n.data?.messageId === messageId ||
+            (Array.isArray(n.data?.messageIds) && n.data.messageIds.includes(messageId))
+        )
+      ) {
+        return;
+      }
+
+      const convExisting = conversationId
+        ? existing.filter((n) => n.data?.conversationId === conversationId && n.data?.type === 'message')
+        : [];
+      const prev = convExisting[convExisting.length - 1]?.data || {};
+      const nextCount = conversationId && !apple ? (Number(prev.count) || 0) + 1 : 1;
+      const cleanLine = body || 'Bạn có tin nhắn mới';
+      const nextLines =
+        conversationId && !apple
+          ? [...(Array.isArray(prev.lines) ? prev.lines : []), cleanLine].slice(-5)
+          : [cleanLine];
+      const nextIds = [...(Array.isArray(prev.messageIds) ? prev.messageIds : []), messageId]
+        .filter(Boolean)
+        .slice(-50);
+
+      if (!apple && convExisting.length > 0) {
+        convExisting.forEach((n) => n.close());
+      }
+
+      const finalTitle = !apple && nextCount > 1 ? `${title} (${nextCount} tin nhắn mới)` : title;
+      const finalBody = !apple && nextCount > 1 ? nextLines.join('\n') : cleanLine;
+      const finalTag = tag || `conv-${conversationId || 'msg'}-${Date.now()}`;
+      const notifData = {
+        url: '/',
+        conversationId: conversationId || null,
+        messageId: messageId || null,
+        messageIds: nextIds,
+        lines: nextLines,
+        count: nextCount,
+        type: 'message'
+      };
+
+      const notifOptions = apple
+        ? {
+            body: finalBody,
+            icon: APP_ICON,
+            tag: finalTag,
+            data: notifData
+          }
+        : {
+            body: finalBody,
+            icon: APP_ICON,
+            badge: STATUS_BAR_BADGE,
+            tag: finalTag,
+            silent: false,
+            renotify: true,
+            vibrate: [250, 120, 250],
+            data: notifData
+          };
+
+      await self.registration.showNotification(finalTitle, notifOptions);
+    })().catch(() => {});
     if (event.waitUntil) event.waitUntil(task);
   }
 });

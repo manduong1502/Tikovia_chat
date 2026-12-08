@@ -511,20 +511,26 @@ export default function App() {
 
         triggerSoundAndToast(!isViewingThisConv ? notifInfo : null, true, notifInfo);
 
-        // Dự phòng cho máy Android nội địa (chế độ local-only khi Google FCM bị chặn nhưng tab đang chạy nền):
-        // tự bật thông báo hệ thống qua Service Worker khi màn hình ẩn
+        // Dự phòng tự động cho mọi máy Android/ROM China (kể cả khi đã đăng ký FCM nhưng HyperOS đóng băng ngầm GMS/Chrome khi ra màn hình Home):
+        // Chờ 950ms cho gói FCM chính thức; nếu FCM bị ROM chặn chưa tới mà Socket nền vẫn sống -> Service Worker tự bật thông báo hệ thống ngay (không bao giờ trùng nhờ khớp messageId)!
         if (
           document.visibilityState === 'hidden' &&
-          localStorage.getItem('chat_local_notif_only') === 'true' &&
-          'serviceWorker' in navigator &&
-          navigator.serviceWorker.controller
+          typeof window !== 'undefined' &&
+          'Notification' in window &&
+          Notification.permission === 'granted' &&
+          'serviceWorker' in navigator
         ) {
-          navigator.serviceWorker.controller.postMessage({
-            type: 'SHOW_LOCAL_NOTIFICATION',
-            title: senderTitle,
-            body: previewBody,
-            conversationId: newMessage.conversationId
-          });
+          setTimeout(() => {
+            if (navigator.serviceWorker.controller) {
+              navigator.serviceWorker.controller.postMessage({
+                type: 'SHOW_LOCAL_NOTIFICATION',
+                title: senderTitle,
+                body: previewBody,
+                conversationId: newMessage.conversationId,
+                messageId: newMessage.id
+              });
+            }
+          }, 950);
         }
       }
 

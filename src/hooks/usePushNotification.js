@@ -429,20 +429,25 @@ export default function usePushNotification(token, socket) {
         return;
       }
 
-      let res = await fetch(`${API_URL}/chat/device-test`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`
-        }
+      // Theo dõi xem gói Web Push từ Google FCM / Apple APNs có thực sự xuyên qua ROM điện thoại về tới Service Worker trong 3.8 giây hay không
+      let pushArrivedAtDevice = false;
+      let resolvePushWait;
+      const waitForPushPromise = new Promise((resolve) => {
+        resolvePushWait = resolve;
       });
-      let data = await res.json();
-
-      if (!res.ok || data.sent === 0) {
-        const refreshRes = await subscribeUserToPush(token, true);
-        if (!refreshRes.success) {
-          alert(`Không thể làm mới token thông báo: ${refreshRes.error}`);
-          return;
+      const onSwPushMsg = (evt) => {
+        if (evt.data?.type === 'SW_PUSH_RECEIVED' && evt.data?.payload?.tag === 'device-test') {
+          pushArrivedAtDevice = true;
+          if (resolvePushWait) resolvePushWait(true);
         }
+      };
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.addEventListener('message', onSwPushMsg);
+      }
+
+      let res;
+      let data;
+      try {
         res = await fetch(`${API_URL}/chat/device-test`, {
           method: 'POST',
           headers: {
@@ -450,12 +455,62 @@ export default function usePushNotification(token, socket) {
           }
         });
         data = await res.json();
-      }
 
-      if (res.ok && data.sent > 0) {
-        alert(data.message || '🔔 Đã gửi thông báo thử nghiệm thành công! Hãy kiểm tra thanh thông báo của điện thoại.');
-      } else {
-        alert(data.error || data.message || 'Không thể gửi thông báo thử nghiệm. Hãy bấm "Đồng bộ lại" rồi thử lại.');
+        if (!res.ok || data.sent === 0) {
+          const refreshRes = await subscribeUserToPush(token, true);
+          if (!refreshRes.success) {
+            alert(`Không thể làm mới token thông báo: ${refreshRes.error}`);
+            return;
+          }
+          res = await fetch(`${API_URL}/chat/device-test`, {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${token}`
+            }
+          });
+          data = await res.json();
+        }
+
+        if (res.ok && data.sent > 0) {
+          await Promise.race([
+            waitForPushPromise,
+            new Promise((r) => setTimeout(() => r(false), 3800))
+          ]);
+
+          if (pushArrivedAtDevice) {
+            alert('✅ Tuyệt vời! Điện thoại đã nhận thông báo đẩy trực tiếp từ máy chủ Google/Apple thành công!');
+          } else if (isAndroidDevice() && 'serviceWorker' in navigator) {
+            // Bắn thử 1 thông báo cục bộ qua Service Worker để khởi tạo kênh Notification của WebAPK ngay lập tức
+            try {
+              const reg = await navigator.serviceWorker.ready;
+              await reg.showNotification('🔔 Kiểm tra kênh hiển thị ChatTikovia', {
+                body: 'Kênh hiển thị thông báo trên máy hoạt động tốt! Hãy bật Tự khởi chạy nền cho Chrome để nhận tin khi đóng hẳn app.',
+                icon: '/pwa-192x192.png',
+                badge: '/badge-96x96.png',
+                tag: `local-diag-${Date.now()}`,
+                renotify: true,
+                vibrate: [220, 100, 220]
+              });
+            } catch (e) {}
+
+            alert(
+              '⚠️ Phát hiện chính xác nguyên nhân:\n' +
+                'Máy chủ đã gửi tin lên Google FCM thành công, NHƯNG hệ thống HyperOS/ROM đang chặn Google Play Services đánh thức Google Chrome ở nền!\n\n' +
+                '👉 Mở khóa trong 30 giây (giống máy đã nhận được):\n' +
+                '1. Cài đặt -> Ứng dụng -> Tự khởi chạy nền (Background autostart) -> gạt BẬT cho Google Chrome.\n' +
+                '2. Nhấn giữ icon Google Chrome -> Thông tin ứng dụng -> Thông báo: BẬT + Pin: Không hạn chế (No restrictions).\n' +
+                '3. Cài đặt -> Ứng dụng -> Quản lý ứng dụng -> (3 chấm: Hiện tất cả ứng dụng) -> Google Play services (Dịch vụ của Google Play) -> Pin: Không hạn chế.'
+            );
+          } else {
+            alert(data.message || '🔔 Đã gửi thông báo thử nghiệm thành công! Hãy kiểm tra thanh thông báo của điện thoại.');
+          }
+        } else {
+          alert(data.error || data.message || 'Không thể gửi thông báo thử nghiệm. Hãy bấm "Đồng bộ lại" rồi thử lại.');
+        }
+      } finally {
+        if ('serviceWorker' in navigator) {
+          navigator.serviceWorker.removeEventListener('message', onSwPushMsg);
+        }
       }
     } catch (err) {
       alert('Lỗi kết nối khi gửi thông báo thử nghiệm: ' + err.message);
