@@ -646,9 +646,10 @@ export default function Sidebar({
                     return (
                       <div
                         key={u.id}
+                        className="list-row-smooth"
                         style={{
                           ...styles.resultItem,
-                          background: isChecked ? 'rgba(99, 102, 241, 0.12)' : 'rgba(255,255,255,0.03)',
+                          background: isChecked ? 'rgba(99, 102, 241, 0.14)' : 'rgba(255,255,255,0.025)',
                           border: isChecked ? '1px solid rgba(99, 102, 241, 0.45)' : '1px solid transparent'
                         }}
                         onClick={() => handleUserSelect(u)}

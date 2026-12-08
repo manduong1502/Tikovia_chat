@@ -132,12 +132,11 @@ export default function ForwardModal({
                       justifyContent: 'space-between',
                       padding: '8px 12px',
                       borderRadius: '10px',
-                      background: isChecked ? 'rgba(99,102,241,0.12)' : 'rgba(255,255,255,0.02)',
-                      border: isChecked ? '1px solid var(--primary)' : '1px solid transparent',
-                      cursor: 'pointer',
-                      transition: 'all 0.15s ease'
+                      background: isChecked ? 'rgba(99,102,241,0.14)' : 'rgba(255,255,255,0.025)',
+                      border: isChecked ? '1px solid rgba(99,102,241,0.45)' : '1px solid transparent',
+                      cursor: 'pointer'
                     }}
-                    className="btn-interactive"
+                    className="list-row-smooth"
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
                       <Avatar url={avatarUrl} name={name} size={32} />

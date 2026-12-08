@@ -772,7 +772,7 @@ export default function RightSidebar({
           </div>
           <div style={styles.memberList}>
             {conversation.members.map(member => (
-              <div key={member.user.id} className="member-list-item btn-interactive" style={styles.memberItem}>
+              <div key={member.user.id} className="member-list-item" style={styles.memberItem}>
                 <Avatar url={member.user.avatarUrl} name={member.user.displayName} size={36} />
                 <div style={styles.memberInfo}>
                   <div style={styles.memberNameWrapper}>
@@ -1129,9 +1129,10 @@ export default function RightSidebar({
                   style={{
                     display: 'flex',
                     flexDirection: 'column',
-                    gap: '8px',
+                    gap: '6px',
                     maxHeight: '280px',
                     overflowY: 'auto',
+                    overflowX: 'hidden',
                     marginTop: '6px',
                     paddingRight: '4px'
                   }}
@@ -1162,12 +1163,11 @@ export default function RightSidebar({
                             justifyContent: 'space-between',
                             padding: '8px 10px',
                             borderRadius: '10px',
-                            background: isChecked ? 'rgba(99,102,241,0.12)' : 'rgba(255,255,255,0.03)',
-                            border: isChecked ? '1px solid rgba(99,102,241,0.5)' : '1px solid transparent',
-                            cursor: 'pointer',
-                            transition: 'all 0.15s ease'
+                            background: isChecked ? 'rgba(99,102,241,0.14)' : 'rgba(255,255,255,0.025)',
+                            border: isChecked ? '1px solid rgba(99,102,241,0.45)' : '1px solid transparent',
+                            cursor: 'pointer'
                           }}
-                          className="btn-interactive"
+                          className="list-row-smooth"
                         >
                           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
                             <Avatar url={u.avatarUrl} name={u.displayName} size={34} />

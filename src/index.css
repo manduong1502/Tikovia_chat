@@ -1,8 +1,8 @@
-@import url('https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@300;400;500;600;700;800&family=Inter:wght@300;400;500;600;700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@300;400;500;600;700;800&display=swap');
 
 :root {
   color-scheme: only dark;
-  --font-family: 'Be Vietnam Pro', 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-family: 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   
   /* Modern Premium Dark Theme (Default) */
   --bg-primary: #0a0d14;
@@ -40,10 +40,10 @@
   --radius-lg: 26px;
   --radius-circle: 50%;
   
-  --transition-fast: 0.1s ease;
-  --transition-normal: 0.25s cubic-bezier(0.4, 0, 0.2, 1);
-  --transition-slow: 0.4s cubic-bezier(0.4, 0, 0.2, 1);
-  --transition-spring: 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
+  --transition-fast: 0.12s cubic-bezier(0.22, 1, 0.36, 1);
+  --transition-normal: 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+  --transition-slow: 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+  --transition-spring: 0.22s cubic-bezier(0.16, 1, 0.3, 1);
 
   /* Scrollbar Variables */
   --scrollbar-thumb: rgba(255, 255, 255, 0.08);
@@ -609,20 +609,39 @@ input::placeholder, textarea::placeholder {
   user-select: none !important;
 }
 
-/* --- PREMIUM INTERACTION & UTILITIES --- */
+/* --- SMOOTH, RESTRAINED INTERACTION & UTILITIES (Zero layout shift / Zero bounce) --- */
 .btn-interactive {
-  transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), filter 0.2s cubic-bezier(0.34, 1.56, 0.64, 1) !important;
+  transition:
+    background-color 0.15s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.15s cubic-bezier(0.22, 1, 0.36, 1),
+    color 0.15s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.15s cubic-bezier(0.22, 1, 0.36, 1),
+    filter 0.15s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.1s cubic-bezier(0.22, 1, 0.36, 1) !important;
 }
 @media (hover: hover) {
-  .btn-interactive:hover {
-    transform: translateY(-2px) scale(1.06);
-    box-shadow: 0 8px 20px rgba(99, 102, 241, 0.22) !important;
-    filter: brightness(1.12);
+  .btn-interactive:hover:not(:disabled) {
+    filter: brightness(1.07);
   }
 }
-.btn-interactive:active {
-  transform: translateY(1px) scale(0.96);
-  box-shadow: 0 4px 8px rgba(99, 102, 241, 0.1) !important;
+.btn-interactive:active:not(:disabled) {
+  transform: scale(0.98);
+  opacity: 0.9;
+}
+
+/* Hàng danh sách chọn người / hội thoại mượt mà, đứng yên tuyệt đối (không phóng to gây tràn thanh cuộn ngang) */
+.list-row-smooth {
+  transition:
+    background-color 0.14s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.14s cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+@media (hover: hover) {
+  .list-row-smooth:hover {
+    background-color: var(--bg-card-hover) !important;
+  }
+}
+.list-row-smooth:active {
+  background-color: rgba(99, 102, 241, 0.1) !important;
 }
 
 .input-premium {
@@ -677,21 +696,21 @@ input::placeholder, textarea::placeholder {
 }
 
 .anim-scale-in {
-  animation: springScaleIn 0.35s var(--transition-spring);
+  animation: smoothModalIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-@keyframes springScaleIn {
+@keyframes smoothModalIn {
   from {
-    transform: scale(0.93);
+    transform: translateY(6px) scale(0.985);
     opacity: 0;
   }
   to {
-    transform: scale(1);
+    transform: translateY(0) scale(1);
     opacity: 1;
   }
 }
 
-/* Sidebar premium list items */
+/* Sidebar premium list items — chuyển màu êm, không giật ngang khi rê chuột */
 .sidebar-item-premium {
   display: flex;
   align-items: center;
@@ -699,39 +718,28 @@ input::placeholder, textarea::placeholder {
   padding: 12px;
   border-radius: var(--radius-sm);
   cursor: pointer;
-  transition: all 0.25s var(--transition-spring);
+  transition:
+    background-color 0.14s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.14s cubic-bezier(0.22, 1, 0.36, 1);
   margin-bottom: 4px;
   border: 1px solid transparent;
   position: relative;
 }
 @media (hover: hover) {
   .sidebar-item-premium:hover {
-    background: rgba(255, 255, 255, 0.03);
-    transform: translateX(4px);
+    background: var(--bg-card-hover);
   }
 }
 .sidebar-item-premium.active {
-  background: rgba(99, 102, 241, 0.07);
-  border-color: rgba(99, 102, 241, 0.12);
-}
-.sidebar-item-premium.active::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 3px;
-  height: 24px;
-  background: var(--primary-gradient);
-  border-radius: 0 4px 4px 0;
-  box-shadow: 0 0 8px var(--primary);
+  background: var(--primary-light);
+  border-color: rgba(99, 102, 241, 0.26);
 }
 
-/* Tối ưu hiệu năng cuộn & giảm giật lag đồ họa (GPU Acceleration) */
+/* Tối ưu hiệu năng cuộn & chặn tràn thanh cuộn ngang */
 .scroll-optimized {
+  overflow-x: hidden;
   overflow-anchor: none;
   -webkit-overflow-scrolling: touch;
-  will-change: transform;
 }
 
 /* GPU acceleration only on high-level layout containers, not on every individual message bubble */
@@ -961,15 +969,16 @@ img {
 }
 
 .anim-sidebar-enter {
-  animation: slideInRight 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: slideInRight 0.24s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .sidebar-close-btn {
-  transition: transform 0.25s ease !important;
+  transition: background-color 0.15s ease, color 0.15s ease !important;
 }
-.sidebar-close-btn:hover {
-  transform: rotate(90deg);
-  background: var(--bg-card-hover) !important;
+@media (hover: hover) {
+  .sidebar-close-btn:hover {
+    background: var(--bg-card-hover) !important;
+  }
 }
 
 /* Avatar soft pulse glow */
@@ -979,41 +988,42 @@ img {
   padding: 3px;
   background: var(--primary-gradient);
 }
-.avatar-pulsing-glow::before {
-  content: '';
-  position: absolute;
-  inset: -3px;
-  border-radius: 50%;
-  background: var(--primary-gradient);
-  opacity: 0.15;
-  z-index: -1;
-  animation: pulseGlow 2s infinite ease-in-out;
-}
-
-@keyframes pulseGlow {
-  0%, 100% { transform: scale(1); opacity: 0.15; }
-  50% { transform: scale(1.08); opacity: 0.3; }
-}
 
 /* Premium Action circles */
 .action-circle-hover {
   cursor: pointer;
 }
 .action-circle-inner {
-  transition: all 0.2s ease !important;
+  transition: background-color 0.16s cubic-bezier(0.22, 1, 0.36, 1), color 0.16s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.16s cubic-bezier(0.22, 1, 0.36, 1) !important;
 }
-.action-circle-hover:hover .action-circle-inner {
-  background: var(--primary) !important;
-  color: #ffffff !important;
+@media (hover: hover) {
+  .action-circle-hover:hover .action-circle-inner {
+    background: rgba(99, 102, 241, 0.22) !important;
+    border-color: rgba(99, 102, 241, 0.4) !important;
+    color: var(--text-primary) !important;
+  }
 }
 
 /* Members list item styling */
 .member-list-item {
   background: var(--bg-secondary) !important;
   border: 1px solid var(--border-color) !important;
-  transition: all 0.15s ease !important;
+  transition: background-color 0.14s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.14s cubic-bezier(0.22, 1, 0.36, 1) !important;
 }
-.member-list-item:hover {
-  background: var(--bg-surface) !important;
+@media (hover: hover) {
+  .member-list-item:hover {
+    background: var(--bg-surface) !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.08s !important;
+  }
+  .bg-blob {
+    animation: none !important;
+  }
 }
 
