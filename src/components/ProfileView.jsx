@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { FiX, FiCamera, FiEye, FiEyeOff, FiUser, FiLock, FiBell } from 'react-icons/fi';
+import { FiX, FiCamera, FiEye, FiEyeOff, FiUser, FiLock, FiBell, FiShield } from 'react-icons/fi';
 import Avatar from './Avatar';
 
 export default function ProfileView({
@@ -12,7 +12,8 @@ export default function ProfileView({
   onEnablePush,
   onTestPush,
   mobileActiveView,
-  currentSocketId
+  currentSocketId,
+  onOpenAdmin
 }) {
   const [displayName, setDisplayName] = useState(user?.displayName || '');
   const [phone, setPhone] = useState(user?.phone || '');
@@ -353,6 +354,32 @@ export default function ProfileView({
               <span>Thông báo điện thoại</span>
             </button>
           </div>
+          {user?.username === 'BossGk' && onOpenAdmin && (
+            <button
+              type="button"
+              onClick={onOpenAdmin}
+              style={{
+                marginTop: '14px',
+                width: '100%',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '8px',
+                padding: '10px 14px',
+                borderRadius: '12px',
+                border: '1px solid rgba(245, 158, 11, 0.36)',
+                background: 'rgba(245, 158, 11, 0.14)',
+                color: '#fcd34d',
+                fontSize: '0.83rem',
+                fontWeight: '700',
+                cursor: 'pointer'
+              }}
+              className="btn-interactive"
+            >
+              <FiShield size={16} />
+              <span>Quản trị tài khoản (Admin)</span>
+            </button>
+          )}
         </div>
 
         <div className="profile-right-content">
@@ -530,7 +557,7 @@ export default function ProfileView({
                     }}
                   >
                     <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-                      Phiên bản ứng dụng: <strong style={{ color: 'var(--text-primary)' }}>v3.6</strong>
+                      Phiên bản ứng dụng: <strong style={{ color: 'var(--text-primary)' }}>v3.7</strong>
                     </span>
                     <button
                       type="button"

@@ -20,6 +20,7 @@ import { initAudioUnlock, playNotificationChime } from './utils/sound';
 
 const ProfileView = React.lazy(() => import('./components/ProfileView'));
 const TasksView = React.lazy(() => import('./components/TasksView'));
+const AdminUsersView = React.lazy(() => import('./components/AdminUsersView'));
 
 function sortConversationsWithPins(list) {
   return [...list].sort((a, b) => {
@@ -222,6 +223,7 @@ export default function App() {
   const [mobileActiveView, setMobileActiveView] = useState('list');
   const [showProfile, setShowProfile] = useState(false);
   const [showTasks, setShowTasks] = useState(false);
+  const [showAdmin, setShowAdmin] = useState(false);
   const [pendingTasksCount, setPendingTasksCount] = useState(0);
   const [lightboxImage, setLightboxImage] = useState(null);
   const [activeWallpaper, setActiveWallpaper] = useState('');
@@ -971,6 +973,8 @@ export default function App() {
       }
       setConvReopenTick((t) => t + 1);
     }
+    setShowAdmin(false);
+    setShowTasks(false);
     setMobileActiveView('chat');
   }, []);
 
@@ -1666,6 +1670,9 @@ export default function App() {
     setConversations([]);
     setActiveConversation(null);
     setMessages([]);
+    setShowAdmin(false);
+    setShowTasks(false);
+    setShowProfile(false);
     setMobileActiveView('list');
   }, [handleLogout, socket]);
 
@@ -1706,6 +1713,7 @@ export default function App() {
   const handleShowProfile = useCallback(() => {
     setShowProfile(true);
     setShowTasks(false);
+    setShowAdmin(false);
     setMobileActiveView('profile');
   }, []);
 
@@ -1714,6 +1722,7 @@ export default function App() {
   }, []);
 
   const handleShowTasks = useCallback(() => {
+    setShowAdmin(false);
     setShowTasks((prev) => {
       const next = !prev;
       if (next) setMobileActiveView('tasks');
@@ -1722,6 +1731,19 @@ export default function App() {
     });
     setShowProfile(false);
   }, []);
+
+  const handleShowAdmin = useCallback(() => {
+    if (user?.username !== 'BossGk') return;
+    setShowTasks(false);
+    setShowProfile(false);
+    setShowRightSidebar(false);
+    setShowAdmin((prev) => {
+      const next = !prev;
+      if (next) setMobileActiveView('admin');
+      else if (mobileActiveViewRef.current === 'admin') setMobileActiveView('list');
+      return next;
+    });
+  }, [user?.username]);
 
   // === Computed Values ===
   const totalUnreadChats = useMemo(() => {
@@ -1869,6 +1891,8 @@ export default function App() {
           lastReadTimestamps={lastReadTimestamps}
           onTogglePinConversation={handleTogglePinConversation}
           onDeleteConversation={handleRequestDeleteConversation}
+          onShowAdmin={user?.username === 'BossGk' ? handleShowAdmin : null}
+          showAdmin={showAdmin}
         />
 
         {/* Danh bạ */}
@@ -1880,8 +1904,44 @@ export default function App() {
           onSelectConversation={handleSelectConversation}
         />
 
-        {/* 2. Center: Chat or Tasks */}
-        {showTasks || mobileActiveView === 'tasks' ? (
+        {/* 2. Center: Admin (riêng BossGk), Tasks hoặc Chat */}
+        {user?.username === 'BossGk' && (showAdmin || mobileActiveView === 'admin') ? (
+          <Suspense
+            fallback={
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  height: '100%',
+                  width: '100%',
+                  background: 'var(--bg-chat-gradient)',
+                  color: 'var(--text-secondary)'
+                }}
+              >
+                <span className="typing-dot"></span>
+                <span className="typing-dot"></span>
+                <span className="typing-dot"></span>
+                <p style={{ marginTop: '10px', fontSize: '0.85rem' }}>Đang tải bảng quản trị tài khoản...</p>
+              </div>
+            }
+          >
+            <AdminUsersView
+              user={user}
+              token={token}
+              onlineUsers={onlineUsers}
+              onClose={() => {
+                setShowAdmin(false);
+                if (mobileActiveView === 'admin') setMobileActiveView('list');
+              }}
+              onAccountDeleted={() => {
+                fetchConversations();
+              }}
+              className={showAdmin || mobileActiveView === 'admin' ? 'mobile-show-chat' : 'mobile-hide-chat'}
+            />
+          </Suspense>
+        ) : showTasks || mobileActiveView === 'tasks' ? (
           <Suspense
             fallback={
               <div
@@ -2048,6 +2108,16 @@ export default function App() {
             onTestPush={handleTestPushNotification}
             mobileActiveView={mobileActiveView}
             currentSocketId={socket?.id || null}
+            onOpenAdmin={
+              user?.username === 'BossGk'
+                ? () => {
+                    setShowProfile(false);
+                    setShowTasks(false);
+                    setShowAdmin(true);
+                    setMobileActiveView('admin');
+                  }
+                : null
+            }
           />
         </Suspense>
       )}

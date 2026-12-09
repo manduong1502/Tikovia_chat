@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import { FiLogOut, FiUsers, FiSearch, FiX, FiPlus, FiMessageSquare, FiCompass, FiBookOpen, FiUser, FiMaximize, FiSun, FiMoon, FiCheckSquare, FiMoreHorizontal, FiTrash2 } from 'react-icons/fi';
+import { FiLogOut, FiUsers, FiSearch, FiX, FiPlus, FiMessageSquare, FiCompass, FiBookOpen, FiUser, FiMaximize, FiSun, FiMoon, FiCheckSquare, FiMoreHorizontal, FiTrash2, FiShield } from 'react-icons/fi';
 import { BsPinAngle, BsPinAngleFill } from 'react-icons/bs';
 import Avatar from './Avatar';
 
@@ -35,7 +35,9 @@ function Sidebar({
   pendingTasksCount,
   lastReadTimestamps,
   onTogglePinConversation,
-  onDeleteConversation
+  onDeleteConversation,
+  onShowAdmin,
+  showAdmin = false
 }) {
   const [searchTerm, setSearchTerm] = useState('');
   const [showCreateGroup, setShowCreateGroup] = useState(false);
@@ -287,6 +289,21 @@ function Sidebar({
           </div>
         </div>
         <div style={styles.headerActions}>
+          {user?.username === 'BossGk' && onShowAdmin && (
+            <button
+              title="Quản trị tài khoản hệ thống (Admin)"
+              onClick={onShowAdmin}
+              style={{
+                ...styles.actionBtn,
+                color: '#fbbf24',
+                background: showAdmin ? 'rgba(245, 158, 11, 0.24)' : 'rgba(245, 158, 11, 0.1)',
+                border: '1px solid rgba(245, 158, 11, 0.32)'
+              }}
+              className="btn-interactive"
+            >
+              <FiShield size={17} />
+            </button>
+          )}
           <button 
             title="Công việc" 
             onClick={onShowTasks} 
