@@ -214,8 +214,8 @@ export const getFileIcon = (fileName) => {
 // ---------------------------------------------------------------------------
 const IMAGE_DIMS_STORAGE_KEY = 'chat_image_dims_v1';
 const IMAGE_DIMS_CACHE_LIMIT = 500;
-const IMAGE_MAX_WIDTH_PX = 300;
-const IMAGE_MAX_HEIGHT_PX = 360;
+const IMAGE_MAX_WIDTH_PX = 360;
+const IMAGE_MAX_HEIGHT_PX = 440;
 
 const imageDimsCache = (() => {
   const map = new Map();

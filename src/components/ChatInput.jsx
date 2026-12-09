@@ -2,7 +2,6 @@ import React, { useState, useRef, useEffect } from 'react';
 import { FiSmile, FiMoreHorizontal, FiMic, FiImage, FiSend } from 'react-icons/fi';
 import stickerPacks from '../stickers.json';
 import { styles } from './chatInput/chatInputStyles';
-import { compressImage } from './chatInput/chatInputUtils';
 import useFileUpload from './chatInput/useFileUpload';
 import useVoiceRecorder from './chatInput/useVoiceRecorder';
 import { EditPreviewBar, ReplyPreviewBar } from './chatInput/PreviewBars';
@@ -377,18 +376,14 @@ function ChatInput({
     setPendingFiles([]);
     setShowMentions(false);
 
-    // 1. Nếu có các file/ảnh đang chờ trong thanh Preview -> Nén ảnh & tải lên lần lượt
+    // 1. Nếu có các file/ảnh đang chờ trong thanh Preview -> Tải nguyên bản 100% chất lượng gốc lên máy chủ (không nén giảm độ phân giải)
     if (filesToUpload.length > 0) {
       for (let i = 0; i < filesToUpload.length; i++) {
         const item = filesToUpload[i];
-        let fileToSend = item.file;
-        if (item.type === 'image' && fileToSend.type.startsWith('image/') && fileToSend.type !== 'image/gif') {
-          fileToSend = await compressImage(fileToSend);
-        }
+        const fileToSend = item.file;
         const batchLabel = filesToUpload.length > 1 ? `(${i + 1}/${filesToUpload.length}) ${fileToSend.name}` : fileToSend.name;
-        const fileWithLabel = new File([fileToSend], fileToSend.name, { type: fileToSend.type });
-        fileWithLabel.displayLabel = batchLabel;
-        await handleFileUpload(fileWithLabel, item.type);
+        fileToSend.displayLabel = batchLabel;
+        await handleFileUpload(fileToSend, item.type);
         if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
       }
     }

@@ -321,7 +321,8 @@ export default function Lightbox({ image, onClose }) {
         style={{
           ...styles.img,
           cursor: view.scale > 1 ? (isDragging ? 'grabbing' : 'grab') : 'zoom-in',
-          transform: `translate3d(${view.x}px, ${view.y}px, 0) scale(${view.scale}) rotate(${rotation}deg)`,
+          willChange: isDragging || pinchRef.current.active ? 'transform' : 'auto',
+          transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale}) rotate(${rotation}deg)`,
           transition:
             isDragging || pinchRef.current.active
               ? 'none'
@@ -443,12 +444,11 @@ const styles = {
     zIndex: 100001
   },
   img: {
-    maxWidth: '88vw',
-    maxHeight: '84vh',
+    maxWidth: '90vw',
+    maxHeight: '86vh',
     objectFit: 'contain',
     borderRadius: '8px',
     boxShadow: '0 16px 48px rgba(0, 0, 0, 0.55)',
-    willChange: 'transform',
     userSelect: 'none',
     WebkitUserDrag: 'none'
   },

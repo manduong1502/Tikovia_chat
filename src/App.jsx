@@ -9,6 +9,7 @@ import NetworkBanner from './components/NetworkBanner';
 import ContactsView from './components/ContactsView';
 import Lightbox from './components/Lightbox';
 import DeleteConversationModal from './components/DeleteConversationModal';
+import { DEFAULT_CATEGORY_TAGS } from './components/CategoryTagsModal';
 import BottomNav from './components/BottomNav';
 import { useRegisterSW } from 'virtual:pwa-register/react';
 
@@ -455,7 +456,7 @@ export default function App() {
       console.error('Lỗi tải danh sách chat:', e);
     }
     return null;
-  }, [token, API_URL, user]);
+  }, [token, API_URL, user?.id]);
 
   const fetchGlobalTasksCount = useCallback(async () => {
     if (!token) return;
@@ -939,10 +940,45 @@ export default function App() {
       );
     });
 
+    // Đồng bộ tức thì thẻ phân loại hội thoại giữa các thiết bị của cùng người dùng
+    newSocket.on('conversation-tag-sync', ({ conversationId, categoryTagId } = {}) => {
+      if (!conversationId) return;
+      const normalized = categoryTagId || null;
+      setConversations((prev) =>
+        prev.map((c) => (c.id === conversationId ? { ...c, categoryTagId: normalized } : c))
+      );
+      setActiveConversation((prev) =>
+        prev && prev.id === conversationId ? { ...prev, categoryTagId: normalized } : prev
+      );
+    });
+
+    newSocket.on('user-category-tags-sync', ({ categoryTags: syncedTags } = {}) => {
+      if (!Array.isArray(syncedTags) || syncedTags.length === 0) return;
+      const validIds = new Set(syncedTags.map((t) => t.id));
+      setUser((prev) => {
+        if (!prev) return prev;
+        const nextUser = { ...prev, categoryTags: syncedTags };
+        try {
+          localStorage.setItem('chat_user', JSON.stringify(nextUser));
+        } catch (e) { }
+        return nextUser;
+      });
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.categoryTagId && !validIds.has(c.categoryTagId) ? { ...c, categoryTagId: null } : c
+        )
+      );
+      setActiveConversation((prev) =>
+        prev && prev.categoryTagId && !validIds.has(prev.categoryTagId)
+          ? { ...prev, categoryTagId: null }
+          : prev
+      );
+    });
+
     return () => {
       newSocket.disconnect();
     };
-  }, [token, user, API_URL, fetchConversations, sendOfflineOutbox, triggerSoundAndToast]);
+  }, [token, user?.id, API_URL, fetchConversations, sendOfflineOutbox, triggerSoundAndToast]);
 
   const [convReopenTick, setConvReopenTick] = useState(0);
 
@@ -1566,6 +1602,83 @@ export default function App() {
     [token, API_URL, fetchConversations]
   );
 
+  const categoryTags = useMemo(
+    () =>
+      Array.isArray(user?.categoryTags) && user.categoryTags.length > 0
+        ? user.categoryTags
+        : DEFAULT_CATEGORY_TAGS,
+    [user?.categoryTags]
+  );
+
+  const handleSetConversationTag = useCallback(
+    async (convId, nextTagId) => {
+      if (!token || !convId) return;
+      const normalized = nextTagId || null;
+
+      setConversations((prev) =>
+        prev.map((c) => (c.id === convId ? { ...c, categoryTagId: normalized } : c))
+      );
+      setActiveConversation((prev) =>
+        prev && prev.id === convId ? { ...prev, categoryTagId: normalized } : prev
+      );
+
+      try {
+        const res = await fetch(`${API_URL}/chat/conversations/${convId}/tag`, {
+          method: 'PUT',
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ tagId: normalized })
+        });
+        if (!res.ok) {
+          fetchConversations();
+        }
+      } catch (e) {
+        fetchConversations();
+      }
+    },
+    [token, API_URL, fetchConversations]
+  );
+
+  const handleSaveCategoryTags = useCallback(
+    async (nextTags) => {
+      if (!token) return { ok: false, error: 'Phiên đăng nhập không hợp lệ' };
+      try {
+        const res = await fetch(`${API_URL}/auth/category-tags`, {
+          method: 'PUT',
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ tags: nextTags })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          return { ok: false, error: data.error || 'Không thể lưu thẻ phân loại' };
+        }
+        const savedTags = Array.isArray(data.categoryTags) ? data.categoryTags : nextTags;
+        const validIds = new Set(savedTags.map((t) => t.id));
+        setUser((prev) => {
+          if (!prev) return prev;
+          const nextUser = { ...prev, categoryTags: savedTags };
+          try {
+            localStorage.setItem('chat_user', JSON.stringify(nextUser));
+          } catch (e) { }
+          return nextUser;
+        });
+        setConversations((prev) =>
+          prev.map((c) =>
+            c.categoryTagId && !validIds.has(c.categoryTagId) ? { ...c, categoryTagId: null } : c
+          )
+        );
+        setActiveConversation((prev) =>
+          prev && prev.categoryTagId && !validIds.has(prev.categoryTagId)
+            ? { ...prev, categoryTagId: null }
+            : prev
+        );
+        return { ok: true, categoryTags: savedTags };
+      } catch (e) {
+        return { ok: false, error: 'Lỗi kết nối máy chủ khi lưu thẻ phân loại' };
+      }
+    },
+    [token, API_URL, setUser]
+  );
+
   const [deleteConvTarget, setDeleteConvTarget] = useState(null);
   const [deletingConvLoading, setDeletingConvLoading] = useState(false);
 
@@ -1891,6 +2004,9 @@ export default function App() {
           lastReadTimestamps={lastReadTimestamps}
           onTogglePinConversation={handleTogglePinConversation}
           onDeleteConversation={handleRequestDeleteConversation}
+          categoryTags={categoryTags}
+          onSetConversationTag={handleSetConversationTag}
+          onSaveCategoryTags={handleSaveCategoryTags}
           onShowAdmin={user?.username === 'BossGk' ? handleShowAdmin : null}
           showAdmin={showAdmin}
         />

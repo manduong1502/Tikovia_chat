@@ -226,8 +226,8 @@ export const styles = {
   imageWrapper: {
     borderRadius: 'var(--radius-md)',
     overflow: 'hidden',
-    maxWidth: 'min(300px, 72vw)',
-    maxHeight: '360px',
+    maxWidth: 'min(360px, 75vw)',
+    maxHeight: '440px',
     cursor: 'pointer',
     display: 'flex',
     alignItems: 'center',
@@ -235,7 +235,7 @@ export const styles = {
   },
   chatImage: {
     maxWidth: '100%',
-    maxHeight: '360px',
+    maxHeight: '440px',
     width: 'auto',
     height: 'auto',
     objectFit: 'contain',

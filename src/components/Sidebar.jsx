@@ -1,8 +1,9 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { FiLogOut, FiUsers, FiSearch, FiX, FiPlus, FiMessageSquare, FiCompass, FiBookOpen, FiUser, FiMaximize, FiSun, FiMoon, FiCheckSquare, FiMoreHorizontal, FiTrash2, FiShield } from 'react-icons/fi';
+import { FiLogOut, FiUsers, FiSearch, FiX, FiPlus, FiMessageSquare, FiCompass, FiBookOpen, FiUser, FiMaximize, FiSun, FiMoon, FiCheckSquare, FiMoreHorizontal, FiTrash2, FiShield, FiChevronDown, FiChevronRight, FiCheck } from 'react-icons/fi';
 import { BsPinAngle, BsPinAngleFill } from 'react-icons/bs';
 import Avatar from './Avatar';
+import CategoryTagsModal, { CategoryTagIcon, DEFAULT_CATEGORY_TAGS } from './CategoryTagsModal';
 
 // Dùng chung 1 bộ định dạng giờ duy nhất thay vì tạo mới Intl.DateTimeFormat trên mỗi dòng hội thoại
 const SIDEBAR_TIME_FORMATTER = new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit' });
@@ -36,6 +37,9 @@ function Sidebar({
   lastReadTimestamps,
   onTogglePinConversation,
   onDeleteConversation,
+  categoryTags = DEFAULT_CATEGORY_TAGS,
+  onSetConversationTag,
+  onSaveCategoryTags,
   onShowAdmin,
   showAdmin = false
 }) {
@@ -46,9 +50,59 @@ function Sidebar({
   const [allCompanyUsers, setAllCompanyUsers] = useState([]);
   const [loadingUsers, setLoadingUsers] = useState(false);
   const [selectedUsers, setSelectedUsers] = useState([]);
-  const [activeTab, setActiveTab] = useState('all'); // 'all', 'direct', 'group'
+  const [activeTab, setActiveTab] = useState('all'); // 'all' | 'group'
+  const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'unread'
+  const [selectedFilterTagIds, setSelectedFilterTagIds] = useState([]);
+  const [filterPopoverPos, setFilterPopoverPos] = useState(null);
+  const [showManageTagsModal, setShowManageTagsModal] = useState(false);
   const [uncontactedUsers, setUncontactedUsers] = useState([]);
-  const [convMenu, setConvMenu] = useState(null); // { conv, x, y }
+  const [convMenu, setConvMenu] = useState(null); // { conv, x, y, showTagSubmenu, isCompact }
+
+  const filterBtnRef = useRef(null);
+  const filterPopoverRef = useRef(null);
+
+  const safeCategoryTags = useMemo(
+    () =>
+      Array.isArray(categoryTags) && categoryTags.length > 0
+        ? categoryTags
+        : DEFAULT_CATEGORY_TAGS,
+    [categoryTags]
+  );
+
+  const tagMap = useMemo(
+    () => new Map(safeCategoryTags.map((t) => [t.id, t])),
+    [safeCategoryTags]
+  );
+
+  useEffect(() => {
+    setSelectedFilterTagIds((prev) => {
+      if (prev.length === 0) return prev;
+      const next = prev.filter((id) => tagMap.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [tagMap]);
+
+  useEffect(() => {
+    if (!filterPopoverPos) return;
+    const handleOutside = (e) => {
+      if (
+        filterPopoverRef.current?.contains(e.target) ||
+        filterBtnRef.current?.contains(e.target)
+      ) {
+        return;
+      }
+      setFilterPopoverPos(null);
+    };
+    const handleKey = (e) => {
+      if (e.key === 'Escape') setFilterPopoverPos(null);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    window.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      window.removeEventListener('keydown', handleKey);
+    };
+  }, [filterPopoverPos]);
 
   useEffect(() => {
     if (!convMenu) return;
@@ -64,14 +118,49 @@ function Sidebar({
     };
   }, [convMenu]);
 
+  const toggleFilterPopover = (e) => {
+    e.stopPropagation();
+    setConvMenu(null);
+    if (filterPopoverPos) {
+      setFilterPopoverPos(null);
+      return;
+    }
+    const rect = filterBtnRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const popoverWidth = 236;
+    const estimatedHeight = Math.min(420, 175 + safeCategoryTags.length * 36);
+    const left = Math.min(
+      Math.max(10, rect.left),
+      window.innerWidth - popoverWidth - 10
+    );
+    const top = Math.min(
+      Math.max(10, rect.bottom + 6),
+      Math.max(10, window.innerHeight - estimatedHeight - 12)
+    );
+    setFilterPopoverPos({ top, left });
+  };
+
+  const handleToggleFilterTagId = (tagId) => {
+    setSelectedFilterTagIds((prev) =>
+      prev.includes(tagId) ? prev.filter((id) => id !== tagId) : [...prev, tagId]
+    );
+  };
+
+  const handleClearAllFilters = () => {
+    setStatusFilter('all');
+    setSelectedFilterTagIds([]);
+  };
+
   const openConvContextMenu = (e, conv) => {
     e.preventDefault();
     e.stopPropagation();
-    const menuWidth = 196;
-    const menuHeight = 96;
+    setFilterPopoverPos(null);
+    const isCompact = window.innerWidth < 460;
+    const menuWidth = isCompact ? 216 : 200;
+    const menuHeight = 138;
     const x = Math.min(Math.max(10, e.clientX), window.innerWidth - menuWidth - 10);
     const y = Math.min(Math.max(10, e.clientY), window.innerHeight - menuHeight - 10);
-    setConvMenu({ conv, x, y });
+    setConvMenu({ conv, x, y, showTagSubmenu: false, isCompact });
   };
 
   const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
@@ -243,18 +332,56 @@ function Sidebar({
     }
   };
 
-  // Lọc cuộc hội thoại (memo hóa để không duyệt lại khi state không liên quan đổi)
+  // Tính số tin chưa đọc đồng nhất cho cả bộ lọc "Chưa đọc" và huy hiệu dòng chat
+  const computeConvUnreadCount = (conv) => {
+    if (activeConversation?.id === conv.id) return 0;
+    const lastMsg = conv.messages && conv.messages.length > 0 ? conv.messages[0] : null;
+    const lastRead = (lastReadTimestamps && lastReadTimestamps[conv.id]) || conv.lastReadAt || null;
+    const serverUnread = typeof conv.unreadCount === 'number' ? conv.unreadCount : 0;
+    const fallbackUnread =
+      lastMsg &&
+      lastMsg.senderId !== user?.id &&
+      lastMsg.sender?.id !== user?.id &&
+      (!lastRead || new Date(lastMsg.createdAt) > new Date(lastRead))
+        ? 1
+        : 0;
+    return Math.max(serverUnread, fallbackUnread);
+  };
+
+  // Lọc cuộc hội thoại theo Tab (Tất cả / Nhóm), Trạng thái (Chưa đọc), Thẻ phân loại & Từ khóa
   const filteredConversations = useMemo(() => {
     const kw = searchTerm.trim().toLowerCase();
     return conversations.filter((conv) => {
-      if (activeTab === 'direct' && conv.isGroup) return false;
       if (activeTab === 'group' && !conv.isGroup) return false;
+      if (statusFilter === 'unread' && computeConvUnreadCount(conv) <= 0) return false;
+      if (
+        selectedFilterTagIds.length > 0 &&
+        (!conv.categoryTagId || !selectedFilterTagIds.includes(conv.categoryTagId))
+      ) {
+        return false;
+      }
       if (!kw) return true;
       const other = conv.members ? conv.members.find((m) => m.user.id !== user.id) : null;
       const nameToSearch = conv.isGroup ? conv.name : other?.nickname || other?.user.displayName;
       return Boolean(nameToSearch?.toLowerCase().includes(kw));
     });
-  }, [conversations, searchTerm, activeTab, user.id]);
+  }, [
+    conversations,
+    searchTerm,
+    activeTab,
+    statusFilter,
+    selectedFilterTagIds,
+    activeConversation?.id,
+    lastReadTimestamps,
+    user?.id
+  ]);
+
+  const hasActiveCategoryFilter = statusFilter === 'unread' || selectedFilterTagIds.length > 0;
+  const activeFilterCount = (statusFilter === 'unread' ? 1 : 0) + selectedFilterTagIds.length;
+  const singleFilteredTag =
+    selectedFilterTagIds.length === 1 && statusFilter === 'all'
+      ? tagMap.get(selectedFilterTagIds[0]) || null
+      : null;
 
   // Helper lấy tên hiển thị cuộc hội thoại
   const getConversationDetails = (conv) => {
@@ -422,54 +549,101 @@ function Sidebar({
           </div>
         )}
 
-      {/* Tabs */}
-      <div style={styles.tabsContainer}>
-        <div style={{
-          ...styles.tabCapsule,
-          left: activeTab === 'all' ? '4px' : activeTab === 'direct' ? 'calc(33.333% + 2px)' : 'calc(66.666% + 2px)'
-        }} />
-        <button 
-          onClick={() => setActiveTab('all')} 
+      {/* Thanh Tab Tất cả / Nhóm bên trái + Nút lọc Phân loại kiểu Zalo bên phải */}
+      <div style={styles.filterHeaderBar}>
+        <div style={styles.leftTabsGroup}>
+          <button
+            type="button"
+            onClick={() => setActiveTab('all')}
+            style={{
+              ...styles.zaloTabBtn,
+              color: activeTab === 'all' ? 'var(--primary)' : 'var(--text-secondary)',
+              fontWeight: activeTab === 'all' ? '700' : '600'
+            }}
+            className="btn-interactive"
+          >
+            <span>Tất cả</span>
+            {activeTab === 'all' && <span style={styles.zaloTabIndicator} />}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('group')}
+            style={{
+              ...styles.zaloTabBtn,
+              color: activeTab === 'group' ? 'var(--primary)' : 'var(--text-secondary)',
+              fontWeight: activeTab === 'group' ? '700' : '600'
+            }}
+            className="btn-interactive"
+          >
+            <span>Nhóm</span>
+            {activeTab === 'group' && <span style={styles.zaloTabIndicator} />}
+          </button>
+        </div>
+
+        <button
+          ref={filterBtnRef}
+          type="button"
+          onClick={toggleFilterPopover}
           style={{
-            ...styles.tab, 
-            color: activeTab === 'all' ? '#ffffff' : 'var(--text-secondary)',
-            zIndex: 2,
-            position: 'relative'
+            ...styles.categoryFilterBtn,
+            background:
+              filterPopoverPos || hasActiveCategoryFilter
+                ? 'rgba(59, 130, 246, 0.16)'
+                : 'transparent',
+            borderColor:
+              filterPopoverPos || hasActiveCategoryFilter
+                ? 'rgba(59, 130, 246, 0.36)'
+                : 'transparent',
+            color:
+              filterPopoverPos || hasActiveCategoryFilter
+                ? '#60a5fa'
+                : 'var(--text-secondary)'
           }}
           className="btn-interactive"
+          title="Lọc theo trạng thái & thẻ phân loại"
         >
-          Tất cả
-        </button>
-        <button 
-          onClick={() => setActiveTab('direct')} 
-          style={{
-            ...styles.tab, 
-            color: activeTab === 'direct' ? '#ffffff' : 'var(--text-secondary)',
-            zIndex: 2,
-            position: 'relative'
-          }}
-          className="btn-interactive"
-        >
-          Cá nhân
-        </button>
-        <button 
-          onClick={() => setActiveTab('group')} 
-          style={{
-            ...styles.tab, 
-            color: activeTab === 'group' ? '#ffffff' : 'var(--text-secondary)',
-            zIndex: 2,
-            position: 'relative'
-          }}
-          className="btn-interactive"
-        >
-          Nhóm
+          {singleFilteredTag ? (
+            <>
+              <CategoryTagIcon color={singleFilteredTag.color} size={13} />
+              <span style={styles.categoryFilterBtnText}>{singleFilteredTag.name}</span>
+            </>
+          ) : (
+            <span style={styles.categoryFilterBtnText}>
+              {activeFilterCount > 0 ? `Phân loại (${activeFilterCount})` : 'Phân loại'}
+            </span>
+          )}
+          <FiChevronDown
+            size={14}
+            style={{
+              flexShrink: 0,
+              transform: filterPopoverPos ? 'rotate(180deg)' : 'none',
+              transition: 'transform 0.16s ease'
+            }}
+          />
         </button>
       </div>
 
       {/* Conversation List */}
       <div style={styles.listContainer} className="mobile-list-padding">
         {filteredConversations.length === 0 && uncontactedUsers.length === 0 ? (
-          <div style={styles.emptyState}>Không tìm thấy cuộc hội thoại nào</div>
+          <div style={styles.emptyState}>
+            <div>
+              {hasActiveCategoryFilter
+                ? 'Không có cuộc hội thoại nào khớp bộ lọc phân loại'
+                : 'Không tìm thấy cuộc hội thoại nào'}
+            </div>
+            {hasActiveCategoryFilter && (
+              <button
+                type="button"
+                onClick={handleClearAllFilters}
+                style={styles.clearFilterInlineBtn}
+                className="btn-interactive"
+              >
+                Xóa bộ lọc
+              </button>
+            )}
+          </div>
         ) : (
           <>
             {/* 1. Hiện cuộc hội thoại đang có */}
@@ -477,17 +651,9 @@ function Sidebar({
               const { name, avatar, isOnline } = getConversationDetails(conv);
               const lastMsg = conv.messages && conv.messages.length > 0 ? conv.messages[0] : null;
               const isSelected = activeConversation?.id === conv.id;
-              const lastRead = (lastReadTimestamps && lastReadTimestamps[conv.id]) || conv.lastReadAt || null;
-              const serverUnread = typeof conv.unreadCount === 'number' ? conv.unreadCount : 0;
-              const fallbackUnread =
-                lastMsg &&
-                lastMsg.senderId !== user?.id &&
-                lastMsg.sender?.id !== user?.id &&
-                (!lastRead || new Date(lastMsg.createdAt) > new Date(lastRead))
-                  ? 1
-                  : 0;
-              const unreadCount = isSelected ? 0 : Math.max(serverUnread, fallbackUnread);
+              const unreadCount = computeConvUnreadCount(conv);
               const isUnread = unreadCount > 0;
+              const assignedTag = conv.categoryTagId ? tagMap.get(conv.categoryTagId) || null : null;
 
               return (
                 <div
@@ -529,29 +695,41 @@ function Sidebar({
                     </div>
                     <div style={{
                       ...styles.itemMessage,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '6px',
                       color: isUnread ? 'var(--text-primary)' : 'var(--text-secondary)',
                       fontWeight: isUnread ? '600' : 'normal'
                     }}>
-                      {lastMsg ? (
-                        lastMsg.isRecalled ? (
-                          <span style={{ fontStyle: 'italic' }}>Tin nhắn đã được thu hồi</span>
-                        ) : (
-                          <>
-                            {lastMsg.sender?.id === user.id || lastMsg.senderId === user.id ? 'Bạn: ' : `${lastMsg.sender?.displayName || 'Hệ thống'}: `}
-                            {lastMsg.type === 'text' && lastMsg.content}
-                            {lastMsg.type === 'image' && '📷 [Hình ảnh]'}
-                            {lastMsg.type === 'file' && '📁 [Tài liệu]'}
-                            {lastMsg.type === 'voice' && '🎙️ [Tin nhắn thoại]'}
-                            {lastMsg.type === 'location' && '📍 [Vị trí]'}
-                            {lastMsg.type === 'sticker' && '✨ [Sticker]'}
-                            {lastMsg.type === 'reminder' && `⏰ [Nhắc hẹn] ${lastMsg.content || ''}`}
-                            {lastMsg.type === 'task' && `📋 [Công việc] ${lastMsg.content || ''}`}
-                            {lastMsg.type === 'call' && `📞 ${lastMsg.content || '[Cuộc gọi]'}`}
-                          </>
-                        )
-                      ) : (
-                        <span style={{fontStyle: 'italic', color: 'var(--text-muted)'}}>Bắt đầu cuộc trò chuyện</span>
+                      {assignedTag && (
+                        <CategoryTagIcon
+                          color={assignedTag.color}
+                          size={13}
+                          title={`Phân loại: ${assignedTag.name}`}
+                        />
                       )}
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0, flex: 1 }}>
+                        {lastMsg ? (
+                          lastMsg.isRecalled ? (
+                            <span style={{ fontStyle: 'italic' }}>Tin nhắn đã được thu hồi</span>
+                          ) : (
+                            <>
+                              {lastMsg.sender?.id === user.id || lastMsg.senderId === user.id ? 'Bạn: ' : `${lastMsg.sender?.displayName || 'Hệ thống'}: `}
+                              {lastMsg.type === 'text' && lastMsg.content}
+                              {lastMsg.type === 'image' && '📷 [Hình ảnh]'}
+                              {lastMsg.type === 'file' && '📁 [Tài liệu]'}
+                              {lastMsg.type === 'voice' && '🎙️ [Tin nhắn thoại]'}
+                              {lastMsg.type === 'location' && '📍 [Vị trí]'}
+                              {lastMsg.type === 'sticker' && '✨ [Sticker]'}
+                              {lastMsg.type === 'reminder' && `⏰ [Nhắc hẹn] ${lastMsg.content || ''}`}
+                              {lastMsg.type === 'task' && `📋 [Công việc] ${lastMsg.content || ''}`}
+                              {lastMsg.type === 'call' && `📞 ${lastMsg.content || '[Cuộc gọi]'}`}
+                            </>
+                          )
+                        ) : (
+                          <span style={{fontStyle: 'italic', color: 'var(--text-muted)'}}>Bắt đầu cuộc trò chuyện</span>
+                        )}
+                      </span>
                     </div>
                   </div>
                   {isUnread && (
@@ -773,89 +951,329 @@ function Sidebar({
         document.body
       )}
 
-      {/* Context Menu Ghim / Xóa cuộc hội thoại */}
-      {convMenu &&
+      {/* Popover Lọc Phân loại kiểu Zalo */}
+      {filterPopoverPos &&
         typeof document !== 'undefined' &&
         createPortal(
           <div
+            ref={filterPopoverRef}
             style={{
-              position: 'fixed',
-              top: `${convMenu.y}px`,
-              left: `${convMenu.x}px`,
-              zIndex: 99999,
-              minWidth: '190px',
-              background: 'rgba(17, 21, 32, 0.96)',
-              border: '1px solid rgba(255, 255, 255, 0.12)',
-              borderRadius: '12px',
-              padding: '6px',
-              boxShadow: '0 14px 36px rgba(0, 0, 0, 0.55)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '2px'
+              ...styles.filterPopover,
+              top: `${filterPopoverPos.top}px`,
+              left: `${filterPopoverPos.left}px`
             }}
+            className="anim-fade"
             onClick={(e) => e.stopPropagation()}
           >
+            <div style={styles.popoverSectionTitle}>Theo trạng thái</div>
             <button
               type="button"
-              onClick={() => {
-                if (onTogglePinConversation) {
-                  onTogglePinConversation(convMenu.conv.id, !convMenu.conv.isPinned);
-                }
-                setConvMenu(null);
-              }}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '9px',
-                width: '100%',
-                padding: '9px 11px',
-                background: 'transparent',
-                border: 'none',
-                borderRadius: '8px',
-                color: 'var(--text-primary)',
-                fontSize: '0.82rem',
-                fontWeight: '500',
-                cursor: 'pointer',
-                textAlign: 'left'
-              }}
+              onClick={() => setStatusFilter('all')}
+              style={styles.popoverOptionBtn}
               className="list-row-smooth"
             >
-              <BsPinAngle size={14} style={{ transform: 'rotate(45deg)', color: '#818cf8', flexShrink: 0 }} />
-              <span>{convMenu.conv.isPinned ? 'Bỏ ghim hội thoại' : 'Ghim hội thoại'}</span>
+              <span
+                style={{
+                  ...styles.radioOuter,
+                  borderColor: statusFilter === 'all' ? '#3b82f6' : 'var(--text-muted)'
+                }}
+              >
+                {statusFilter === 'all' && <span style={styles.radioInner} />}
+              </span>
+              <span>Tất cả</span>
             </button>
+            <button
+              type="button"
+              onClick={() => setStatusFilter('unread')}
+              style={styles.popoverOptionBtn}
+              className="list-row-smooth"
+            >
+              <span
+                style={{
+                  ...styles.radioOuter,
+                  borderColor: statusFilter === 'unread' ? '#3b82f6' : 'var(--text-muted)'
+                }}
+              >
+                {statusFilter === 'unread' && <span style={styles.radioInner} />}
+              </span>
+              <span>Chưa đọc</span>
+            </button>
+
+            <div style={styles.popoverDivider} />
+
+            <div style={styles.popoverSectionHeaderRow}>
+              <span style={styles.popoverSectionTitleInline}>Theo thẻ phân loại</span>
+              {hasActiveCategoryFilter && (
+                <button
+                  type="button"
+                  onClick={handleClearAllFilters}
+                  style={styles.popoverResetLink}
+                >
+                  Bỏ lọc
+                </button>
+              )}
+            </div>
+
+            <div style={styles.popoverTagScroll} className="scroll-optimized">
+              {safeCategoryTags.map((tag) => {
+                const checked = selectedFilterTagIds.includes(tag.id);
+                return (
+                  <button
+                    key={tag.id}
+                    type="button"
+                    onClick={() => handleToggleFilterTagId(tag.id)}
+                    style={styles.popoverOptionBtn}
+                    className="list-row-smooth"
+                  >
+                    <span
+                      style={{
+                        ...styles.checkboxBox,
+                        backgroundColor: checked ? '#3b82f6' : 'transparent',
+                        borderColor: checked ? '#3b82f6' : 'var(--text-muted)'
+                      }}
+                    >
+                      {checked && <FiCheck size={11} color="#ffffff" />}
+                    </span>
+                    <CategoryTagIcon color={tag.color} size={15} />
+                    <span style={styles.popoverTagLabel}>{tag.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div style={styles.popoverDivider} />
 
             <button
               type="button"
               onClick={() => {
-                const targetConv = convMenu.conv;
-                setConvMenu(null);
-                if (onDeleteConversation) {
-                  onDeleteConversation(targetConv);
-                }
+                setFilterPopoverPos(null);
+                setShowManageTagsModal(true);
               }}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '9px',
-                width: '100%',
-                padding: '9px 11px',
-                background: 'transparent',
-                border: 'none',
-                borderRadius: '8px',
-                color: 'var(--danger)',
-                fontSize: '0.82rem',
-                fontWeight: '500',
-                cursor: 'pointer',
-                textAlign: 'left'
-              }}
+              style={styles.manageTagsFooterBtn}
               className="list-row-smooth"
             >
-              <FiTrash2 size={14} style={{ flexShrink: 0 }} />
-              <span>Xóa cuộc hội thoại</span>
+              Quản lý thẻ phân loại
             </button>
           </div>,
           document.body
         )}
+
+      {/* Context Menu 3 chấm kiểu Zalo: 1. Ghim hội thoại, 2. Phân loại >, 3. Xóa cuộc hội thoại */}
+      {convMenu &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <>
+            <div
+              style={{
+                ...styles.convContextMenu,
+                top: `${convMenu.y}px`,
+                left: `${convMenu.x}px`,
+                minWidth: convMenu.isCompact ? '216px' : '200px'
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* 1. Ghim / Bỏ ghim hội thoại */}
+              <button
+                type="button"
+                onMouseEnter={() => {
+                  if (!convMenu.isCompact && convMenu.showTagSubmenu) {
+                    setConvMenu((prev) => (prev ? { ...prev, showTagSubmenu: false } : prev));
+                  }
+                }}
+                onClick={() => {
+                  if (onTogglePinConversation) {
+                    onTogglePinConversation(convMenu.conv.id, !convMenu.conv.isPinned);
+                  }
+                  setConvMenu(null);
+                }}
+                style={styles.convMenuItem}
+                className="list-row-smooth"
+              >
+                <BsPinAngle size={14} style={{ transform: 'rotate(45deg)', color: '#818cf8', flexShrink: 0 }} />
+                <span>{convMenu.conv.isPinned ? 'Bỏ ghim hội thoại' : 'Ghim hội thoại'}</span>
+              </button>
+
+              {/* 2. Phân loại > */}
+              <button
+                type="button"
+                onMouseEnter={() => {
+                  if (!convMenu.isCompact) {
+                    setConvMenu((prev) => (prev ? { ...prev, showTagSubmenu: true } : prev));
+                  }
+                }}
+                onClick={() => {
+                  setConvMenu((prev) =>
+                    prev ? { ...prev, showTagSubmenu: !prev.showTagSubmenu } : prev
+                  );
+                }}
+                style={{
+                  ...styles.convMenuItem,
+                  background: convMenu.showTagSubmenu ? 'var(--bg-surface)' : 'transparent'
+                }}
+                className="list-row-smooth"
+              >
+                {convMenu.conv.categoryTagId && tagMap.get(convMenu.conv.categoryTagId) ? (
+                  <CategoryTagIcon
+                    color={tagMap.get(convMenu.conv.categoryTagId).color}
+                    size={14}
+                  />
+                ) : (
+                  <CategoryTagIcon color="#64748b" size={14} />
+                )}
+                <span style={{ flex: 1 }}>Phân loại</span>
+                <FiChevronRight
+                  size={15}
+                  style={{
+                    color: 'var(--text-secondary)',
+                    transform:
+                      convMenu.isCompact && convMenu.showTagSubmenu ? 'rotate(90deg)' : 'none',
+                    transition: 'transform 0.15s ease'
+                  }}
+                />
+              </button>
+
+              {/* Danh sách thẻ mở gọn bên trong trên màn hình điện thoại hẹp */}
+              {convMenu.isCompact && convMenu.showTagSubmenu && (
+                <div style={styles.compactSubmenuBox}>
+                  {safeCategoryTags.map((tag) => {
+                    const isAssigned = convMenu.conv.categoryTagId === tag.id;
+                    return (
+                      <button
+                        key={tag.id}
+                        type="button"
+                        onClick={() => {
+                          if (onSetConversationTag) {
+                            onSetConversationTag(convMenu.conv.id, isAssigned ? null : tag.id);
+                          }
+                          setConvMenu(null);
+                        }}
+                        style={styles.submenuTagBtn}
+                        className="list-row-smooth"
+                      >
+                        <CategoryTagIcon color={tag.color} size={14} />
+                        <span style={styles.popoverTagLabel}>{tag.name}</span>
+                        {isAssigned && (
+                          <FiCheck size={14} style={{ color: '#3b82f6', flexShrink: 0 }} />
+                        )}
+                      </button>
+                    );
+                  })}
+                  <div style={styles.popoverDivider} />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConvMenu(null);
+                      setShowManageTagsModal(true);
+                    }}
+                    style={styles.manageTagsSubmenuBtn}
+                    className="list-row-smooth"
+                  >
+                    Quản lý thẻ phân loại
+                  </button>
+                </div>
+              )}
+
+              <div style={styles.popoverDivider} />
+
+              {/* 3. Xóa cuộc hội thoại */}
+              <button
+                type="button"
+                onMouseEnter={() => {
+                  if (!convMenu.isCompact && convMenu.showTagSubmenu) {
+                    setConvMenu((prev) => (prev ? { ...prev, showTagSubmenu: false } : prev));
+                  }
+                }}
+                onClick={() => {
+                  const targetConv = convMenu.conv;
+                  setConvMenu(null);
+                  if (onDeleteConversation) {
+                    onDeleteConversation(targetConv);
+                  }
+                }}
+                style={{
+                  ...styles.convMenuItem,
+                  color: 'var(--danger)'
+                }}
+                className="list-row-smooth"
+              >
+                <FiTrash2 size={14} style={{ flexShrink: 0 }} />
+                <span>Xóa cuộc hội thoại</span>
+              </button>
+            </div>
+
+            {/* Menu con Phân loại bay ngang bên cạnh chuẩn Zalo trên Desktop */}
+            {!convMenu.isCompact && convMenu.showTagSubmenu && (
+              <div
+                style={{
+                  ...styles.convContextSubmenu,
+                  top: `${Math.max(
+                    10,
+                    Math.min(
+                      convMenu.y + 36,
+                      window.innerHeight - Math.min(340, safeCategoryTags.length * 36 + 64) - 10
+                    )
+                  )}px`,
+                  left: `${
+                    convMenu.x + 202 + 204 <= window.innerWidth - 8
+                      ? convMenu.x + 198
+                      : Math.max(8, convMenu.x - 202)
+                  }px`
+                }}
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div style={styles.popoverTagScroll} className="scroll-optimized">
+                  {safeCategoryTags.map((tag) => {
+                    const isAssigned = convMenu.conv.categoryTagId === tag.id;
+                    return (
+                      <button
+                        key={tag.id}
+                        type="button"
+                        onClick={() => {
+                          if (onSetConversationTag) {
+                            onSetConversationTag(convMenu.conv.id, isAssigned ? null : tag.id);
+                          }
+                          setConvMenu(null);
+                        }}
+                        style={{
+                          ...styles.submenuTagBtn,
+                          background: isAssigned ? 'rgba(59, 130, 246, 0.12)' : 'transparent'
+                        }}
+                        className="list-row-smooth"
+                      >
+                        <CategoryTagIcon color={tag.color} size={15} />
+                        <span style={styles.popoverTagLabel}>{tag.name}</span>
+                        {isAssigned && (
+                          <FiCheck size={14} style={{ color: '#3b82f6', flexShrink: 0 }} />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div style={styles.popoverDivider} />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConvMenu(null);
+                    setShowManageTagsModal(true);
+                  }}
+                  style={styles.manageTagsSubmenuBtn}
+                  className="list-row-smooth"
+                >
+                  Quản lý thẻ phân loại
+                </button>
+              </div>
+            )}
+          </>,
+          document.body
+        )}
+
+      {/* Modal Quản lý thẻ phân loại */}
+      <CategoryTagsModal
+        isOpen={showManageTagsModal}
+        tags={safeCategoryTags}
+        onSave={onSaveCategoryTags}
+        onClose={() => setShowManageTagsModal(false)}
+      />
     </div>
   );
 }
@@ -967,45 +1385,257 @@ const styles = {
     padding: '10px 12px 10px 36px',
     fontSize: '0.85rem'
   },
-  tabsContainer: {
+  filterHeaderBar: {
     display: 'flex',
-    padding: '4px',
-    margin: '8px 20px',
-    gap: '4px',
-    background: 'rgba(255, 255, 255, 0.03)',
-    borderRadius: '24px',
-    border: '1px solid var(--border-color)',
-    position: 'relative'
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: '10px',
+    padding: '2px 18px 0 18px',
+    borderBottom: '1px solid var(--border-color)'
   },
-  tabCapsule: {
-    position: 'absolute',
-    top: '4px',
-    bottom: '4px',
-    width: 'calc(33.333% - 6px)',
-    background: 'var(--primary-gradient)',
-    borderRadius: '20px',
-    transition: 'left 0.25s cubic-bezier(0.25, 1, 0.5, 1)',
-    zIndex: 1,
-    boxShadow: '0 4px 12px rgba(99, 102, 241, 0.15)'
+  leftTabsGroup: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '18px'
   },
-  tab: {
-    flex: 1,
+  zaloTabBtn: {
+    position: 'relative',
     background: 'none',
     border: 'none',
-    color: 'var(--text-secondary)',
-    fontSize: '0.8rem',
-    fontWeight: '600',
-    padding: '7px 10px',
-    borderRadius: '20px',
+    padding: '9px 2px 10px 2px',
+    fontSize: '0.83rem',
     cursor: 'pointer',
-    textAlign: 'center',
     whiteSpace: 'nowrap',
-    transition: 'all var(--transition-spring)'
+    display: 'inline-flex',
+    alignItems: 'center'
   },
-  activeTab: {
-    background: 'var(--primary-gradient)',
-    color: '#ffffff',
-    boxShadow: '0 4px 12px rgba(99, 102, 241, 0.25)'
+  zaloTabIndicator: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: '-1px',
+    height: '2.5px',
+    borderRadius: '999px',
+    background: 'var(--primary)'
+  },
+  categoryFilterBtn: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: '6px',
+    padding: '4px 10px',
+    marginBottom: '4px',
+    borderRadius: '999px',
+    border: '1px solid transparent',
+    fontSize: '0.78rem',
+    fontWeight: '600',
+    cursor: 'pointer',
+    maxWidth: '155px'
+  },
+  categoryFilterBtnText: {
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap'
+  },
+  clearFilterInlineBtn: {
+    marginTop: '10px',
+    padding: '6px 14px',
+    borderRadius: '999px',
+    border: '1px solid rgba(59, 130, 246, 0.35)',
+    background: 'rgba(59, 130, 246, 0.12)',
+    color: '#60a5fa',
+    fontSize: '0.78rem',
+    fontWeight: '600',
+    cursor: 'pointer'
+  },
+  filterPopover: {
+    position: 'fixed',
+    zIndex: 100005,
+    width: '236px',
+    backgroundColor: 'var(--bg-secondary)',
+    border: '1px solid var(--border-color)',
+    borderRadius: '12px',
+    padding: '8px 6px',
+    boxShadow: '0 16px 42px rgba(0, 0, 0, 0.45)',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '2px'
+  },
+  popoverSectionTitle: {
+    fontSize: '0.74rem',
+    fontWeight: '600',
+    color: 'var(--text-secondary)',
+    padding: '4px 10px 6px 10px'
+  },
+  popoverSectionHeaderRow: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: '4px 10px 6px 10px'
+  },
+  popoverSectionTitleInline: {
+    fontSize: '0.74rem',
+    fontWeight: '600',
+    color: 'var(--text-secondary)'
+  },
+  popoverResetLink: {
+    background: 'none',
+    border: 'none',
+    padding: 0,
+    color: '#60a5fa',
+    fontSize: '0.73rem',
+    fontWeight: '600',
+    cursor: 'pointer'
+  },
+  popoverOptionBtn: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '10px',
+    width: '100%',
+    padding: '8px 10px',
+    background: 'transparent',
+    border: 'none',
+    borderRadius: '8px',
+    color: 'var(--text-primary)',
+    fontSize: '0.82rem',
+    fontWeight: '500',
+    cursor: 'pointer',
+    textAlign: 'left'
+  },
+  radioOuter: {
+    width: '16px',
+    height: '16px',
+    borderRadius: '50%',
+    border: '1.5px solid var(--text-muted)',
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0
+  },
+  radioInner: {
+    width: '8px',
+    height: '8px',
+    borderRadius: '50%',
+    backgroundColor: '#3b82f6'
+  },
+  checkboxBox: {
+    width: '16px',
+    height: '16px',
+    borderRadius: '4px',
+    border: '1.5px solid var(--text-muted)',
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0
+  },
+  popoverTagScroll: {
+    maxHeight: '230px',
+    overflowY: 'auto',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '2px'
+  },
+  popoverTagLabel: {
+    flex: 1,
+    minWidth: 0,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap'
+  },
+  popoverDivider: {
+    height: '1px',
+    backgroundColor: 'var(--border-color)',
+    margin: '5px 6px'
+  },
+  manageTagsFooterBtn: {
+    width: '100%',
+    padding: '8px 10px',
+    background: 'transparent',
+    border: 'none',
+    borderRadius: '8px',
+    color: 'var(--text-primary)',
+    fontSize: '0.81rem',
+    fontWeight: '500',
+    textAlign: 'center',
+    cursor: 'pointer'
+  },
+  convContextMenu: {
+    position: 'fixed',
+    zIndex: 99999,
+    backgroundColor: 'var(--bg-secondary)',
+    border: '1px solid var(--border-color)',
+    borderRadius: '12px',
+    padding: '6px',
+    boxShadow: '0 16px 40px rgba(0, 0, 0, 0.48)',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '2px'
+  },
+  convMenuItem: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '9px',
+    width: '100%',
+    padding: '9px 11px',
+    background: 'transparent',
+    border: 'none',
+    borderRadius: '8px',
+    color: 'var(--text-primary)',
+    fontSize: '0.82rem',
+    fontWeight: '500',
+    cursor: 'pointer',
+    textAlign: 'left'
+  },
+  convContextSubmenu: {
+    position: 'fixed',
+    zIndex: 100000,
+    width: '202px',
+    backgroundColor: 'var(--bg-secondary)',
+    border: '1px solid var(--border-color)',
+    borderRadius: '12px',
+    padding: '6px',
+    boxShadow: '0 16px 40px rgba(0, 0, 0, 0.48)',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '2px'
+  },
+  compactSubmenuBox: {
+    margin: '2px 4px',
+    padding: '4px',
+    borderRadius: '10px',
+    backgroundColor: 'var(--bg-surface)',
+    border: '1px solid var(--border-color)',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '2px',
+    maxHeight: '220px',
+    overflowY: 'auto'
+  },
+  submenuTagBtn: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '9px',
+    width: '100%',
+    padding: '8px 10px',
+    background: 'transparent',
+    border: 'none',
+    borderRadius: '8px',
+    color: 'var(--text-primary)',
+    fontSize: '0.81rem',
+    fontWeight: '500',
+    cursor: 'pointer',
+    textAlign: 'left'
+  },
+  manageTagsSubmenuBtn: {
+    width: '100%',
+    padding: '8px 10px',
+    background: 'transparent',
+    border: 'none',
+    borderRadius: '8px',
+    color: 'var(--text-secondary)',
+    fontSize: '0.79rem',
+    fontWeight: '500',
+    textAlign: 'center',
+    cursor: 'pointer'
   },
   unreadBadge: {
     backgroundColor: 'var(--danger)',
@@ -1044,15 +1674,7 @@ const styles = {
     borderRadius: 'var(--radius-sm)',
     cursor: 'pointer',
     transition: 'all var(--transition-fast)',
-    marginBottom: '4px',
-    ':hover': {
-      background: 'rgba(255, 255, 255, 0.03)'
-    }
-  },
-  listActiveItem: {
-    background: 'rgba(255, 255, 255, 0.06)',
-    borderLeft: '3px solid var(--primary)',
-    borderRadius: '0 var(--radius-sm) var(--radius-sm) 0'
+    marginBottom: '4px'
   },
   avatarWrapper: {
     position: 'relative'
