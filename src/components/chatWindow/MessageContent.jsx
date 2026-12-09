@@ -159,22 +159,24 @@ function MessageContent({ msg, isMe, userId, actions }) {
       
       return (
         <div style={{
-          width: 'min(265px, 72vw)',
-          maxWidth: '100%',
+          width: 'fit-content',
+          minWidth: 'min(245px, 70vw)',
+          maxWidth: 'min(380px, 76vw)',
+          height: 'auto',
           boxSizing: 'border-box',
-          padding: '10px 12px',
+          padding: '11px 13px',
           display: 'flex',
           alignItems: 'center',
-          gap: '10px',
+          gap: '11px',
           background: 'var(--bg-glass-active)',
-          borderRadius: '12px',
+          borderRadius: '14px',
           boxShadow: 'var(--shadow-sm)',
           border: '1px solid var(--border-color)'
         }}>
           {/* 1. File Type Icon */}
           {getFileIcon(cleanFileName)}
           
-          {/* 2. File Information */}
+          {/* 2. File Information — tự động giãn chiều cao & xuống dòng để thấy trọn tên file + đuôi tệp */}
           <div style={{
             display: 'flex',
             flexDirection: 'column',
@@ -183,19 +185,21 @@ function MessageContent({ msg, isMe, userId, actions }) {
             gap: '4px'
           }}>
             <span style={{
-              fontSize: '0.84rem',
+              fontSize: '0.8rem',
+              lineHeight: '1.38',
               fontWeight: '600',
               color: 'var(--text-primary)',
-              whiteSpace: 'nowrap',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis'
+              whiteSpace: 'normal',
+              wordBreak: 'break-word',
+              overflowWrap: 'anywhere'
             }} title={cleanFileName}>
               {cleanFileName}
             </span>
             <span style={{
               fontSize: '0.72rem',
               color: 'var(--text-secondary)',
-              whiteSpace: 'nowrap'
+              whiteSpace: 'nowrap',
+              fontVariantNumeric: 'tabular-nums'
             }}>
               {formattedSize}
             </span>

@@ -2,12 +2,12 @@ import React, { useState, useEffect, useRef } from 'react';
 import { FiX, FiCamera, FiEye, FiEyeOff, FiUser, FiLock, FiBell } from 'react-icons/fi';
 import Avatar from './Avatar';
 
-export default function ProfileView({ 
-  user, 
-  token, 
-  onClose, 
-  onProfileUpdate, 
-  pushStatus, 
+export default function ProfileView({
+  user,
+  token,
+  onClose,
+  onProfileUpdate,
+  pushStatus,
   pushDiagnostic,
   onEnablePush,
   onTestPush,
@@ -33,7 +33,7 @@ export default function ProfileView({
   const [newPassword, setNewPassword] = useState('');
   const [showOldPassword, setShowOldPassword] = useState(false);
   const [showNewPassword, setShowNewPassword] = useState(false);
-  
+
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [loading, setLoading] = useState(false);
@@ -169,7 +169,7 @@ export default function ProfileView({
           const sub = reg ? await reg.pushManager.getSubscription() : null;
           if (sub?.endpoint) payload.currentEndpoint = sub.endpoint;
         }
-      } catch (e) {}
+      } catch (e) { }
     }
 
     try {
@@ -195,7 +195,7 @@ export default function ProfileView({
       }
       onProfileUpdate(data.user, data.token || null);
       setSuccess(data.token ? 'Đổi mật khẩu thành công! Các thiết bị khác đã được đăng xuất.' : 'Cập nhật thông tin trang cá nhân thành công!');
-      
+
       setPassword('');
       setNewPassword('');
     } catch (e) {
@@ -222,7 +222,7 @@ export default function ProfileView({
       setLoading(true);
       setError('');
       setSuccess('Đang tải ảnh lên ổ cứng máy chủ...');
-      
+
       const res = await fetch(`${BASE_URL}/api/chat/upload?type=avatar`, {
         method: 'POST',
         headers: {
@@ -308,12 +308,12 @@ export default function ProfileView({
                 <span>Tải ảnh</span>
               </button>
             </div>
-            <input 
-              type="file" 
-              ref={avatarFileInputRef} 
-              onChange={handleAvatarUpload} 
-              accept="image/*" 
-              style={{ display: 'none' }} 
+            <input
+              type="file"
+              ref={avatarFileInputRef}
+              onChange={handleAvatarUpload}
+              accept="image/*"
+              style={{ display: 'none' }}
             />
           </div>
 
@@ -325,28 +325,28 @@ export default function ProfileView({
           </div>
 
           <div className="profile-desktop-tabs">
-            <button 
+            <button
               type="button"
-              onClick={() => setActiveSection('info')} 
-              style={{...styles.desktopTabBtn, ...(activeSection === 'info' ? styles.desktopTabBtnActive : {})}}
+              onClick={() => setActiveSection('info')}
+              style={{ ...styles.desktopTabBtn, ...(activeSection === 'info' ? styles.desktopTabBtnActive : {}) }}
               className="btn-interactive"
             >
               <FiUser size={18} />
               <span>Thông tin tài khoản</span>
             </button>
-            <button 
+            <button
               type="button"
-              onClick={() => setActiveSection('security')} 
-              style={{...styles.desktopTabBtn, ...(activeSection === 'security' ? styles.desktopTabBtnActive : {})}}
+              onClick={() => setActiveSection('security')}
+              style={{ ...styles.desktopTabBtn, ...(activeSection === 'security' ? styles.desktopTabBtnActive : {}) }}
               className="btn-interactive"
             >
               <FiLock size={18} />
               <span>Đổi mật khẩu</span>
             </button>
-            <button 
+            <button
               type="button"
-              onClick={() => setActiveSection('notifications')} 
-              style={{...styles.desktopTabBtn, ...(activeSection === 'notifications' ? styles.desktopTabBtnActive : {})}}
+              onClick={() => setActiveSection('notifications')}
+              style={{ ...styles.desktopTabBtn, ...(activeSection === 'notifications' ? styles.desktopTabBtnActive : {}) }}
               className="btn-interactive"
             >
               <FiBell size={18} />
@@ -363,7 +363,7 @@ export default function ProfileView({
                   <FiUser size={20} style={{ color: 'var(--primary)' }} />
                   <h3>Thông tin tài khoản</h3>
                 </div>
-                
+
                 <div style={styles.formGrid}>
                   <div style={styles.inputGroup}>
                     <label style={styles.label}>Tên tài khoản (Không thể sửa)</label>
@@ -372,12 +372,12 @@ export default function ProfileView({
 
                   <div style={styles.inputGroup}>
                     <label style={styles.label}>Tên hiển thị</label>
-                    <input 
-                      type="text" 
-                      required 
-                      value={displayName} 
-                      onChange={(e) => setDisplayName(e.target.value)} 
-                      placeholder="Nhập tên hiển thị..." 
+                    <input
+                      type="text"
+                      required
+                      value={displayName}
+                      onChange={(e) => setDisplayName(e.target.value)}
+                      placeholder="Nhập tên hiển thị..."
                       className="input-premium"
                       style={styles.input}
                     />
@@ -385,11 +385,11 @@ export default function ProfileView({
 
                   <div style={styles.inputGroup}>
                     <label style={styles.label}>Số điện thoại liên hệ</label>
-                    <input 
-                      type="text" 
-                      value={phone} 
-                      onChange={(e) => setPhone(e.target.value)} 
-                      placeholder="Nhập số điện thoại..." 
+                    <input
+                      type="text"
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                      placeholder="Nhập số điện thoại..."
                       className="input-premium"
                       style={styles.input}
                     />
@@ -397,11 +397,11 @@ export default function ProfileView({
 
                   <div style={styles.inputGroup}>
                     <label style={styles.label}>Đường dẫn ảnh đại diện (Avatar URL)</label>
-                    <input 
-                      type="text" 
-                      value={avatarUrl} 
-                      onChange={(e) => setAvatarUrl(e.target.value)} 
-                      placeholder="/api/uploads/avatars/..." 
+                    <input
+                      type="text"
+                      value={avatarUrl}
+                      onChange={(e) => setAvatarUrl(e.target.value)}
+                      placeholder="/api/uploads/avatars/..."
                       className="input-premium"
                       style={styles.input}
                     />
@@ -421,13 +421,13 @@ export default function ProfileView({
                   <div style={styles.inputGroup}>
                     <label style={styles.label}>Mật khẩu hiện tại</label>
                     <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-                      <input 
-                        type={showOldPassword ? 'text' : 'password'} 
-                        value={password} 
-                        onChange={(e) => setPassword(e.target.value)} 
-                        placeholder="Nhập mật khẩu cũ..." 
+                      <input
+                        type={showOldPassword ? 'text' : 'password'}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="Nhập mật khẩu cũ..."
                         className="input-premium"
-                        style={{ ...styles.input, width: '100%', paddingRight: '44px' }} 
+                        style={{ ...styles.input, width: '100%', paddingRight: '44px' }}
                       />
                       <button
                         type="button"
@@ -443,13 +443,13 @@ export default function ProfileView({
                   <div style={styles.inputGroup}>
                     <label style={styles.label}>Mật khẩu mới</label>
                     <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-                      <input 
-                        type={showNewPassword ? 'text' : 'password'} 
-                        value={newPassword} 
-                        onChange={(e) => setNewPassword(e.target.value)} 
-                        placeholder="Nhập mật khẩu mới (tối thiểu 8 ký tự)..." 
+                      <input
+                        type={showNewPassword ? 'text' : 'password'}
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        placeholder="Nhập mật khẩu mới (tối thiểu 8 ký tự)..."
                         className="input-premium"
-                        style={{ ...styles.input, width: '100%', paddingRight: '44px' }} 
+                        style={{ ...styles.input, width: '100%', paddingRight: '44px' }}
                       />
                       <button
                         type="button"
@@ -479,8 +479,8 @@ export default function ProfileView({
                     </span>
                     <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                       {shouldShowButton(pushStatus) && (
-                        <button 
-                          type="button" 
+                        <button
+                          type="button"
                           onClick={onEnablePush}
                           style={styles.enablePushBtn}
                           className="btn-interactive"
@@ -530,7 +530,7 @@ export default function ProfileView({
                     }}
                   >
                     <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-                      Phiên bản ứng dụng: <strong style={{ color: 'var(--text-primary)' }}>v3.1</strong>
+                      Phiên bản ứng dụng: <strong style={{ color: 'var(--text-primary)' }}>v3.2</strong>
                     </span>
                     <button
                       type="button"
@@ -538,17 +538,17 @@ export default function ProfileView({
                         try {
                           if ('serviceWorker' in navigator) {
                             const regs = await navigator.serviceWorker.getRegistrations();
-                            await Promise.all(regs.map((r) => r.update().catch(() => {})));
+                            await Promise.all(regs.map((r) => r.update().catch(() => { })));
                           }
                           if ('caches' in window) {
                             const keys = await caches.keys();
                             await Promise.all(
                               keys
                                 .filter((k) => k.startsWith('workbox-precache'))
-                                .map((k) => caches.delete(k).catch(() => {}))
+                                .map((k) => caches.delete(k).catch(() => { }))
                             );
                           }
-                        } catch (e) {}
+                        } catch (e) { }
                         window.location.replace(`/?v=${Date.now()}`);
                       }}
                       style={{

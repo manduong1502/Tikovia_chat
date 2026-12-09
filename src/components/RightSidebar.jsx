@@ -1585,10 +1585,11 @@ const styles = {
   },
   fileName: {
     fontSize: '0.75rem',
+    lineHeight: '1.36',
     fontWeight: '600',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap'
+    whiteSpace: 'normal',
+    wordBreak: 'break-word',
+    overflowWrap: 'anywhere'
   },
   fileSub: {
     fontSize: '0.65rem',
