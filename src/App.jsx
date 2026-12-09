@@ -38,7 +38,7 @@ export default function App() {
       const checkForUpdate = () => {
         if (Date.now() - lastCheck < 15 * 1000) return;
         lastCheck = Date.now();
-        r.update().catch(() => {});
+        r.update().catch(() => { });
       };
       setInterval(checkForUpdate, 15 * 60 * 1000);
       document.addEventListener('visibilitychange', () => {
@@ -215,7 +215,7 @@ export default function App() {
     offlineOutboxRef.current = offlineOutbox;
     try {
       localStorage.setItem('chat_offline_outbox', JSON.stringify(offlineOutbox));
-    } catch (e) {}
+    } catch (e) { }
   }, [offlineOutbox]);
 
   // === Call Hook ===
@@ -247,7 +247,7 @@ export default function App() {
   const messagesRef = useRef(messages);
   const hasMoreMessagesRef = useRef(hasMoreMessages);
   const loadingOlderRef = useRef(false);
-  const sessionExpiredRef = useRef(() => {});
+  const sessionExpiredRef = useRef(() => { });
   const isLoggingOutRef = useRef(false);
 
   useEffect(() => {
@@ -271,7 +271,7 @@ export default function App() {
     const writeCache = () => {
       try {
         localStorage.setItem('chat_conversations_cache', JSON.stringify(conversations));
-      } catch (e) {}
+      } catch (e) { }
     };
     const timer = setTimeout(writeCache, 1200);
     const flushOnHide = () => {
@@ -415,7 +415,7 @@ export default function App() {
               setMessages(data);
             }
           })
-          .catch(() => {});
+          .catch(() => { });
       }
 
       sendOfflineOutbox(newSocket);
@@ -442,7 +442,7 @@ export default function App() {
             fetch(`${API_URL}/chat/conversations/${newMessage.conversationId}/read`, {
               method: 'POST',
               headers: { Authorization: `Bearer ${token}` }
-            }).catch(() => {});
+            }).catch(() => { });
           }
         }
 
@@ -578,7 +578,7 @@ export default function App() {
         const updated = { ...prev, [conversationId]: readIso };
         try {
           localStorage.setItem('chat_last_read_timestamps', JSON.stringify(updated));
-        } catch (e) {}
+        } catch (e) { }
         return updated;
       });
       if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
@@ -610,6 +610,39 @@ export default function App() {
 
       setConversations((prev) => prev.map(updateConvMembersRead));
       setActiveConversation((prev) => updateConvMembersRead(prev));
+    });
+
+    // Hiển thị mã OTP khôi phục mật khẩu trên thiết bị đang đăng nhập (kèm fallback thông báo hệ thống cho ROM China đang ở màn hình Home)
+    newSocket.on('password-reset-otp', ({ code } = {}) => {
+      if (!code) return;
+      const otpTitle = 'Mã khôi phục mật khẩu ChatTikovia';
+      const otpBody = `Mã OTP của bạn là: ${code} (hiệu lực 5 phút). Không chia sẻ mã này.`;
+      const otpInfo = {
+        title: otpTitle,
+        body: otpBody,
+        conversationId: null,
+        messageId: `otp-${code}`
+      };
+      triggerSoundAndToast(otpInfo, true, otpInfo);
+      if (
+        document.visibilityState === 'hidden' &&
+        typeof window !== 'undefined' &&
+        'Notification' in window &&
+        Notification.permission === 'granted' &&
+        'serviceWorker' in navigator
+      ) {
+        setTimeout(() => {
+          if (navigator.serviceWorker.controller) {
+            navigator.serviceWorker.controller.postMessage({
+              type: 'SHOW_LOCAL_NOTIFICATION',
+              title: otpTitle,
+              body: otpBody,
+              conversationId: null,
+              messageId: `otp-${code}`
+            });
+          }
+        }, 950);
+      }
     });
 
     newSocket.on('conversation-removed', ({ conversationId }) => {
@@ -725,7 +758,7 @@ export default function App() {
                 }
                 return { ...m, metadata: JSON.stringify(meta) };
               }
-            } catch (e) {}
+            } catch (e) { }
           }
           return m;
         })
@@ -794,7 +827,7 @@ export default function App() {
         window.history.replaceState({}, '', url.pathname + url.search);
         await openConversationById(urlConvId);
       }
-    } catch (e) {}
+    } catch (e) { }
 
     if ('caches' in window) {
       try {
@@ -807,7 +840,7 @@ export default function App() {
             await openConversationById(intent.conversationId);
           }
         }
-      } catch (e) {}
+      } catch (e) { }
     }
   }, [token, openConversationById]);
 
@@ -863,7 +896,7 @@ export default function App() {
             .then((data) => {
               if (Array.isArray(data)) setMessages(data);
             })
-            .catch(() => {});
+            .catch(() => { });
         }
 
         // Cuộc gọi đến đã có nhạc chuông riêng của VideoCall -> không phát chồng chuông tin nhắn
@@ -874,10 +907,10 @@ export default function App() {
         triggerSoundAndToast(
           !isViewingThisConv && payload.title
             ? {
-                title: payload.title,
-                body: payload.body || 'Bạn có thông báo mới',
-                conversationId: pushConvId
-              }
+              title: payload.title,
+              body: payload.body || 'Bạn có thông báo mới',
+              conversationId: pushConvId
+            }
             : null,
           true
         );
@@ -887,7 +920,7 @@ export default function App() {
           caches
             .open('chattikovia-nav-intent-v1')
             .then((c) => c.delete('/__open_conversation__'))
-            .catch(() => {});
+            .catch(() => { });
         }
         openConversationById(conversationId);
       }
@@ -931,7 +964,7 @@ export default function App() {
           .then((data) => {
             if (Array.isArray(data)) setMessages(data);
           })
-          .catch(() => {});
+          .catch(() => { });
 
         if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
           navigator.serviceWorker.controller.postMessage({
@@ -1296,9 +1329,9 @@ export default function App() {
     const totalBadge = totalUnreadChats + pendingTasksCount;
     if ('setAppBadge' in navigator && 'clearAppBadge' in navigator) {
       if (totalBadge > 0) {
-        navigator.setAppBadge(totalBadge).catch(() => {});
+        navigator.setAppBadge(totalBadge).catch(() => { });
       } else {
-        navigator.clearAppBadge().catch(() => {});
+        navigator.clearAppBadge().catch(() => { });
       }
     }
   }, [totalUnreadChats, pendingTasksCount]);

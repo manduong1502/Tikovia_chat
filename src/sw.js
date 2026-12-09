@@ -242,13 +242,15 @@ async function handlePushPayload(data) {
 
   const msgType = data.type || data.data?.type || (data.isCall ? 'incoming-call' : 'message');
   const isCall = Boolean(data.isCall || msgType === 'incoming-call');
-  const isChatMessage = msgType === 'message' && Boolean(pushConvId) && !isCall;
+  const isOtp = msgType === 'password-reset-otp';
+  const isChatMessage = msgType === 'message' && Boolean(pushConvId) && !isCall && !isOtp;
   const shouldGroup = isChatMessage && !data.isMention && !apple;
 
   // Android / máy tính: chỉ nhường cho trang tự phát chuông khi cửa sổ ĐANG hiển thị trước mặt VÀ đã mở khoá âm thanh thành công.
+  // Với mã OTP khôi phục mật khẩu (isOtp) và kiểm tra thiết bị (device-test): LUÔN bật thông báo hệ thống để người dùng thấy rõ mã 6 số.
   // Với cuộc gọi đến (isCall): luôn hiển thị banner + rung mạnh ở nhịp đầu tiên (ringPulse = 0) hoặc khi trang đang ẩn/chưa mở khoá tiếng;
   // chỉ bỏ qua các nhịp nhắc sau (ringPulse > 0) nếu người dùng đang nhìn trực tiếp màn hình cuộc gọi đến đang reo trên Android/PC.
-  if (!apple && data.tag !== 'device-test') {
+  if (!apple && data.tag !== 'device-test' && !isOtp) {
     const windowClients = await clients
       .matchAll({ type: 'window', includeUncontrolled: true })
       .catch(() => []);
@@ -276,6 +278,8 @@ async function handlePushPayload(data) {
     lastIncomingCallShownAt = Date.now();
     await closeExistingIncomingCallNotifications();
     notificationTag = `incoming-call-${Date.now()}`;
+  } else if (isOtp) {
+    notificationTag = `otp-${Date.now()}`;
   } else if (data.tag === 'device-test') {
     notificationTag = `device-test-${Date.now()}`;
   } else if (shouldGroup) {
@@ -346,7 +350,7 @@ async function handlePushPayload(data) {
         renotify: true,
         vibrate: isCall ? [600, 250, 600, 250, 600, 250, 600] : [250, 120, 250],
         tag: notificationTag,
-        requireInteraction: isCall,
+        requireInteraction: isCall || isOtp,
         actions: isCall
           ? [
               { action: 'answer', title: '📞 Trả lời' },
