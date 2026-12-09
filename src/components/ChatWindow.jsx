@@ -25,6 +25,11 @@ function areChatWindowPropsEqual(prev, next) {
   if (nextKeys.length !== Object.keys(prev).length) return false;
   for (const key of nextKeys) {
     if (key === 'onlineUsers') continue;
+    // Danh sách hội thoại toàn công ty chỉ dùng khi mở hộp thoại Chuyển tiếp -> không vẽ lại phòng đang mở mỗi khi phòng khác có tin mới
+    if (key === 'conversations') {
+      if ((prev.conversations?.length || 0) !== (next.conversations?.length || 0)) return false;
+      continue;
+    }
     if (prev[key] !== next[key]) return false;
   }
   const conv = next.conversation;

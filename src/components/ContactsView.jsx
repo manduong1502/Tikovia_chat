@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { FiSearch, FiUsers, FiMessageCircle } from 'react-icons/fi';
 import Avatar from './Avatar';
 
-export default function ContactsView({
+function ContactsView({
   mobileActiveView,
   user,
   conversations,
@@ -11,6 +11,11 @@ export default function ContactsView({
 }) {
   const [searchTerm, setSearchTerm] = useState('');
   const [filterType, setFilterType] = useState('all'); // 'all' | 'friends' | 'groups'
+
+  // Không tính toán và không gắn cây DOM Danh bạ khi không mở tab Danh bạ trên di động
+  if (mobileActiveView !== 'contacts') {
+    return null;
+  }
 
   // Thu thập danh sách bạn bè (1v1) và nhóm từ các cuộc hội thoại
   const contacts = [];
@@ -162,6 +167,8 @@ export default function ContactsView({
     </div>
   );
 }
+
+export default React.memo(ContactsView);
 
 const styles = {
   container: {

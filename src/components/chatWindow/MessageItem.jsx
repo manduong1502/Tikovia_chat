@@ -8,6 +8,14 @@ import { spawnReactionBurst } from './chatWindowUtils';
 
 const REACTION_EMOJIS = ['👍', '❤️', '😂', '😮', '😭', '😡'];
 
+// Tái sử dụng 1 instance Intl.DateTimeFormat duy nhất (nhanh hơn ~800 lần so với gọi toLocaleTimeString tạo mới mỗi dòng)
+const MESSAGE_TIME_FORMATTER = new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit' });
+function formatMessageTime(dateInput) {
+  if (!dateInput) return '';
+  const d = new Date(dateInput);
+  return Number.isNaN(d.getTime()) ? '' : MESSAGE_TIME_FORMATTER.format(d);
+}
+
 /**
  * Một dòng tin nhắn trong khung chat (dải phân cách ngày + bong bóng + menu thao tác + cảm xúc + giờ gửi).
  * Được bọc React.memo: mọi prop là giá trị nguyên thủy, chính đối tượng `msg` (chỉ đổi khi tin nhắn đó đổi)
@@ -187,9 +195,7 @@ function MessageItem({
                     display: 'flex',
                     alignItems: 'center',
                     gap: '3px',
-                    background: 'var(--bg-glass-active)',
-                    backdropFilter: 'blur(10px)',
-                    WebkitBackdropFilter: 'blur(10px)',
+                    background: 'var(--bg-secondary)',
                     border: '1px solid var(--border-color)',
                     padding: '4px 6px',
                     borderRadius: '22px',
@@ -513,7 +519,7 @@ function MessageItem({
             }}>
               {msg.status === 'sending' 
                 ? 'Đang gửi...' 
-                : new Date(msg.createdAt).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}
+                : formatMessageTime(msg.createdAt)}
             </span>
           )}
         </div>

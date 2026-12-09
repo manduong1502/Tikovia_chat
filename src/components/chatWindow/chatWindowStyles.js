@@ -141,9 +141,7 @@ export const styles = {
     display: 'flex',
     flexDirection: 'column',
     gap: '6px',
-    WebkitOverflowScrolling: 'touch',
-    willChange: 'scroll-position',
-    transform: 'translate3d(0, 0, 0)'
+    WebkitOverflowScrolling: 'touch'
   },
   dateSeparator: {
     display: 'flex',

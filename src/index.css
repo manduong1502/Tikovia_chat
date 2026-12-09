@@ -3,43 +3,44 @@
 :root {
   color-scheme: only dark;
   --font-family: 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-  
+
   /* Modern Premium Dark Theme (Default) */
   --bg-primary: #0a0d14;
   --bg-secondary: #111520;
   --bg-surface: #171d2b;
   --bg-glass: rgba(17, 21, 32, 0.75);
   --bg-glass-active: rgba(23, 29, 43, 0.9);
-  
-  --primary: #6366f1; /* Premium Violet */
+
+  --primary: #6366f1;
+  /* Premium Violet */
   --primary-gradient: linear-gradient(135deg, #6366f1 0%, #3b82f6 60%, #1d4ed8 100%);
   --secondary: #10b981;
   --accent: #f59e0b;
   --danger: #f43f5e;
-  
+
   /* Status backgrounds - Dark Theme */
   --primary-light: rgba(99, 102, 241, 0.12);
   --secondary-light: rgba(16, 185, 129, 0.12);
   --accent-light: rgba(245, 158, 11, 0.12);
   --danger-light: rgba(244, 63, 94, 0.12);
   --bg-card-hover: rgba(255, 255, 255, 0.04);
-  
+
   --text-primary: #f8fafc;
   --text-secondary: #94a3b8;
   --text-muted: #475569;
-  
+
   --border-color: rgba(255, 255, 255, 0.06);
   --border-glow: rgba(99, 102, 241, 0.25);
-  
+
   --shadow-sm: 0 4px 12px -2px rgba(0, 0, 0, 0.4);
   --shadow-md: 0 12px 36px -8px rgba(0, 0, 0, 0.6);
   --shadow-lg: 0 24px 60px -12px rgba(0, 0, 0, 0.8);
-  
+
   --radius-sm: 12px;
   --radius-md: 18px;
   --radius-lg: 26px;
   --radius-circle: 50%;
-  
+
   --transition-fast: 0.12s cubic-bezier(0.22, 1, 0.36, 1);
   --transition-normal: 0.18s cubic-bezier(0.22, 1, 0.36, 1);
   --transition-slow: 0.28s cubic-bezier(0.16, 1, 0.3, 1);
@@ -66,7 +67,7 @@
   --bg-surface: #f1f5f9;
   --bg-glass: rgba(255, 255, 255, 0.82);
   --bg-glass-active: rgba(241, 245, 249, 0.95);
-  
+
   --primary: #4f46e5;
   --primary-gradient: linear-gradient(135deg, #6366f1 0%, #3b82f6 100%);
   --secondary: #10b981;
@@ -79,14 +80,14 @@
   --accent-light: rgba(245, 158, 11, 0.08);
   --danger-light: rgba(244, 63, 94, 0.08);
   --bg-card-hover: rgba(0, 0, 0, 0.03);
-  
+
   --text-primary: #0f172a;
   --text-secondary: #475569;
   --text-muted: #94a3b8;
-  
+
   --border-color: rgba(0, 0, 0, 0.06);
   --border-glow: rgba(99, 102, 241, 0.15);
-  
+
   --shadow-sm: 0 4px 12px -2px rgba(0, 0, 0, 0.04);
   --shadow-md: 0 12px 36px -8px rgba(0, 0, 0, 0.06);
   --shadow-lg: 0 24px 60px -12px rgba(0, 0, 0, 0.08);
@@ -113,12 +114,23 @@
 }
 
 /* Xóa viền focus mặc định và highlight trên mọi phần tử khi được chọn hoặc nhấn giữ */
-button, input, select, textarea, a, div, span {
+button,
+input,
+select,
+textarea,
+a,
+div,
+span {
   -webkit-tap-highlight-color: transparent !important;
   outline: none !important;
 }
 
-button:focus, a:focus, input:focus, textarea:focus, select:focus, div:focus {
+button:focus,
+a:focus,
+input:focus,
+textarea:focus,
+select:focus,
+div:focus {
   outline: none !important;
 }
 
@@ -145,7 +157,7 @@ body {
   right: 0;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  
+
   /* Vô hiệu hóa bôi đen/chọn văn bản trên toàn giao diện ứng dụng */
   -webkit-touch-callout: none;
   -webkit-user-select: none;
@@ -156,7 +168,10 @@ body {
 }
 
 /* Đảm bảo vẫn cho phép bôi đen, chọn và sửa văn bản bên trong các ô nhập liệu, đồng thời chống trình duyệt Xiaomi/Samsung tự đảo màu chữ đen trên nền tối */
-input, textarea, select, [contenteditable="true"] {
+input,
+textarea,
+select,
+[contenteditable="true"] {
   -webkit-touch-callout: default;
   -webkit-user-select: text !important;
   -khtml-user-select: text !important;
@@ -168,7 +183,8 @@ input, textarea, select, [contenteditable="true"] {
   caret-color: var(--primary);
 }
 
-input::placeholder, textarea::placeholder {
+input::placeholder,
+textarea::placeholder {
   color: var(--text-muted);
   -webkit-text-fill-color: var(--text-muted);
   opacity: 0.85;
@@ -225,22 +241,46 @@ input::placeholder, textarea::placeholder {
 
 /* Animations */
 @keyframes fadeIn {
-  from { opacity: 0; }
-  to { opacity: 1; }
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
 }
 
 @keyframes slideUp {
-  from { transform: translateY(15px); opacity: 0; }
-  to { transform: translateY(0); opacity: 1; }
+  from {
+    transform: translateY(15px);
+    opacity: 0;
+  }
+
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
 }
 
 @keyframes typingWave {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-5px); }
+
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+
+  50% {
+    transform: translateY(-5px);
+  }
 }
 
-.anim-fade { animation: fadeIn var(--transition-normal); }
-.anim-slide-up { animation: slideUp var(--transition-normal); }
+.anim-fade {
+  animation: fadeIn var(--transition-normal);
+}
+
+.anim-slide-up {
+  animation: slideUp var(--transition-normal);
+}
 
 .typing-dot {
   display: inline-block;
@@ -251,8 +291,14 @@ input::placeholder, textarea::placeholder {
   margin-right: 3px;
   animation: typingWave 1.2s infinite ease-in-out;
 }
-.typing-dot:nth-child(2) { animation-delay: 0.2s; }
-.typing-dot:nth-child(3) { animation-delay: 0.4s; }
+
+.typing-dot:nth-child(2) {
+  animation-delay: 0.2s;
+}
+
+.typing-dot:nth-child(3) {
+  animation-delay: 0.4s;
+}
 
 .badge-count {
   background: var(--danger);
@@ -275,8 +321,13 @@ input::placeholder, textarea::placeholder {
   border: 1.5px solid var(--bg-secondary);
 }
 
-.status-online { background-color: var(--secondary); }
-.status-offline { background-color: var(--text-muted); }
+.status-online {
+  background-color: var(--secondary);
+}
+
+.status-offline {
+  background-color: var(--text-muted);
+}
 
 /* --- RESPONSIVE MOBILE STATES --- */
 .mobile-view-container {
@@ -289,16 +340,21 @@ input::placeholder, textarea::placeholder {
 
 /* Floating Bottom Nav for Mobile */
 .bottom-nav-floating {
-  display: none; /* Hidden on desktop */
+  display: none;
+  /* Hidden on desktop */
 }
 
 @media (max-width: 768px) {
   html {
-    font-size: 14px !important; /* Thu nhỏ các font chữ dùng rem trên di động */
+    font-size: 14px !important;
+    /* Thu nhỏ các font chữ dùng rem trên di động */
   }
 
-  input, textarea, select {
-    font-size: 16px !important; /* Ngăn iOS phóng to màn hình khi chọn ô nhập */
+  input,
+  textarea,
+  select {
+    font-size: 16px !important;
+    /* Ngăn iOS phóng to màn hình khi chọn ô nhập */
   }
 
   h2 {
@@ -374,6 +430,7 @@ input::placeholder, textarea::placeholder {
     transition: all 0.3s cubic-bezier(0.25, 1, 0.5, 1);
     pointer-events: none;
   }
+
   .mobile-show-list {
     display: flex !important;
     width: 100% !important;
@@ -419,7 +476,8 @@ input::placeholder, textarea::placeholder {
   }
 
   /* Popovers chọn sticker & menu ba chấm không bị tràn */
-  .sticker-popover, .more-menu-popover {
+  .sticker-popover,
+  .more-menu-popover {
     width: calc(100% - 24px) !important;
     left: 12px !important;
     right: 12px !important;
@@ -505,8 +563,12 @@ input::placeholder, textarea::placeholder {
 }
 
 @media (max-width: 480px) {
+
   /* Modals co giãn đẹp mắt trên điện thoại nhỏ */
-  .profile-modal-content, .create-group-modal, .reminder-modal, .task-modal {
+  .profile-modal-content,
+  .create-group-modal,
+  .reminder-modal,
+  .task-modal {
     width: calc(100% - 24px) !important;
     padding: 16px !important;
     max-height: 95vh !important;
@@ -563,17 +625,26 @@ input::placeholder, textarea::placeholder {
   0% {
     transform: translate(0, 0) scale(1) rotate(0deg);
   }
+
   50% {
     transform: translate(50px, -50px) scale(1.15) rotate(180deg);
   }
+
   100% {
     transform: translate(-50px, 50px) scale(0.9) rotate(360deg);
   }
 }
 
 @keyframes slideDown {
-  from { transform: translateY(-15px); opacity: 0; }
-  to { transform: translateY(0); opacity: 1; }
+  from {
+    transform: translateY(-15px);
+    opacity: 0;
+  }
+
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
 }
 
 /* Show hover menu button next to bubble on hover — kèm cầu nối vô hình liền mạch để di chuột qua không bao giờ mất menu */
@@ -599,7 +670,8 @@ input::placeholder, textarea::placeholder {
 }
 
 /* Trên di động/cảm ứng: Ẩn thanh hover desktop (đã có nhấn giữ 400ms mở menu đầy đủ), tránh chiếm chỗ hoặc cắt bong bóng chat */
-@media (max-width: 768px), (pointer: coarse) {
+@media (max-width: 768px),
+(pointer: coarse) {
   .hover-menu-btn-desktop {
     display: none !important;
   }
@@ -628,11 +700,13 @@ input::placeholder, textarea::placeholder {
     filter 0.15s cubic-bezier(0.22, 1, 0.36, 1),
     transform 0.1s cubic-bezier(0.22, 1, 0.36, 1) !important;
 }
+
 @media (hover: hover) {
   .btn-interactive:hover:not(:disabled) {
     filter: brightness(1.07);
   }
 }
+
 .btn-interactive:active:not(:disabled) {
   transform: scale(0.98);
   opacity: 0.9;
@@ -644,11 +718,13 @@ input::placeholder, textarea::placeholder {
     background-color 0.14s cubic-bezier(0.22, 1, 0.36, 1),
     border-color 0.14s cubic-bezier(0.22, 1, 0.36, 1) !important;
 }
+
 @media (hover: hover) {
   .list-row-smooth:hover {
     background-color: var(--bg-card-hover) !important;
   }
 }
+
 .list-row-smooth:active {
   background-color: rgba(99, 102, 241, 0.1) !important;
 }
@@ -660,6 +736,7 @@ input::placeholder, textarea::placeholder {
   transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1) !important;
   color: var(--text-primary) !important;
 }
+
 .input-premium:focus {
   background: rgba(255, 255, 255, 0.07) !important;
   border-color: var(--primary) !important;
@@ -674,13 +751,15 @@ input::placeholder, textarea::placeholder {
   border: none !important;
 }
 
+.message-row-hover {
+  contain: layout style;
+}
+
 .bubble-received-premium {
-  background: var(--bg-glass-active) !important;
+  background: var(--bg-surface) !important;
   border: 1px solid var(--border-color) !important;
   color: var(--text-primary) !important;
   box-shadow: var(--shadow-sm) !important;
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
 }
 
 /* Viền đỏ hồng nổi bật cho tin nhắn đang được ghim trong phòng chat */
@@ -699,9 +778,11 @@ input::placeholder, textarea::placeholder {
 .bubble-group-received-start {
   border-radius: var(--radius-md) var(--radius-md) var(--radius-md) 4px !important;
 }
+
 .bubble-group-received-middle {
   border-radius: 4px var(--radius-md) var(--radius-md) 4px !important;
 }
+
 .bubble-group-received-end {
   border-radius: 4px var(--radius-md) var(--radius-md) var(--radius-md) !important;
 }
@@ -709,9 +790,11 @@ input::placeholder, textarea::placeholder {
 .bubble-group-sent-start {
   border-radius: var(--radius-md) var(--radius-md) 4px var(--radius-md) !important;
 }
+
 .bubble-group-sent-middle {
   border-radius: var(--radius-md) 4px 4px var(--radius-md) !important;
 }
+
 .bubble-group-sent-end {
   border-radius: var(--radius-md) 4px var(--radius-md) var(--radius-md) !important;
 }
@@ -725,6 +808,7 @@ input::placeholder, textarea::placeholder {
     transform: translateY(6px) scale(0.985);
     opacity: 0;
   }
+
   to {
     transform: translateY(0) scale(1);
     opacity: 1;
@@ -746,11 +830,13 @@ input::placeholder, textarea::placeholder {
   border: 1px solid transparent;
   position: relative;
 }
+
 @media (hover: hover) {
   .sidebar-item-premium:hover {
     background: var(--bg-card-hover);
   }
 }
+
 .sidebar-item-premium.active {
   background: var(--primary-light);
   border-color: rgba(99, 102, 241, 0.26);
@@ -764,7 +850,10 @@ input::placeholder, textarea::placeholder {
 }
 
 /* GPU acceleration only on high-level layout containers, not on every individual message bubble */
-.mobile-view-container, .profile-right-content, .profile-left-card, .profile-dashboard-wrapper {
+.mobile-view-container,
+.profile-right-content,
+.profile-left-card,
+.profile-dashboard-wrapper {
   transform: translate3d(0, 0, 0);
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
@@ -861,7 +950,8 @@ img {
 @media (max-width: 768px) {
   .profile-dashboard-wrapper {
     flex-direction: column !important;
-    padding: 20px 16px calc(104px + env(safe-area-inset-bottom, 0px)) 16px !important; /* Chừa không gian cho bottom nav + Home Indicator */
+    padding: 20px 16px calc(104px + env(safe-area-inset-bottom, 0px)) 16px !important;
+    /* Chừa không gian cho bottom nav + Home Indicator */
     gap: 20px !important;
   }
 
@@ -871,52 +961,66 @@ img {
   }
 
   .profile-desktop-tabs {
-    display: none !important; /* Hủy hiển thị tabs trên mobile vì tất cả section đều render */
+    display: none !important;
+    /* Hủy hiển thị tabs trên mobile vì tất cả section đều render */
   }
 
   .profile-header-bar {
-    display: none !important; /* Ẩn hoàn toàn header trên mobile */
+    display: none !important;
+    /* Ẩn hoàn toàn header trên mobile */
   }
 
   .profile-right-content .glass-card {
-    padding: 16px !important; /* Giảm padding các section card trên di động */
+    padding: 16px !important;
+    /* Giảm padding các section card trên di động */
   }
 
   /* TẮT HOÀN TOÀN CÁC HIỆU ỨNG NẶNG TRÊN MOBILE ĐỂ TRÁNH GIẬT LAG */
   .bg-blob {
-    display: none !important; /* Tắt hình tròn mờ ảo chuyển động ở nền */
+    display: none !important;
+    /* Tắt hình tròn mờ ảo chuyển động ở nền */
     animation: none !important;
   }
 
   /* Vô hiệu hóa backdrop-filter (blur nền) và dùng màu nền phẳng để tối ưu cuộn */
-  .glass, .glass-card, .bubble-received-premium, .bottom-nav-floating {
+  .glass,
+  .glass-card,
+  .bubble-received-premium,
+  .bottom-nav-floating {
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
   }
 
-  .glass, .glass-card {
+  .glass,
+  .glass-card {
     background: var(--bg-secondary) !important;
   }
 
   .bottom-nav-floating {
-    background: #111520 !important; /* Dùng màu phẳng để kéo mượt */
+    background: #111520 !important;
+    /* Dùng màu phẳng để kéo mượt */
   }
 }
 
 /* LOẠI BỎ HIỆU ỨNG ĐỒ HỌA NẶNG TRÊN THIẾT BỊ DI ĐỘNG/MÁY TÍNH BẢNG (KỂ CẢ KHI BẬT CHẾ ĐỘ DESKTOP SITE) */
 @media (pointer: coarse) {
   .bg-blob {
-    display: none !important; /* Tắt hình tròn mờ ảo chuyển động ở nền */
+    display: none !important;
+    /* Tắt hình tròn mờ ảo chuyển động ở nền */
     animation: none !important;
   }
 
   /* Vô hiệu hóa backdrop-filter (blur nền) để tăng hiệu năng cuộn */
-  .glass, .glass-card, .bubble-received-premium, .bottom-nav-floating {
+  .glass,
+  .glass-card,
+  .bubble-received-premium,
+  .bottom-nav-floating {
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
   }
 
-  .glass, .glass-card {
+  .glass,
+  .glass-card {
     background: var(--bg-secondary) !important;
   }
 
@@ -931,6 +1035,7 @@ img {
 }
 
 @media (max-width: 768px) {
+
   .tasks-header-bar,
   .tasks-stats-container,
   .desktop-only {
@@ -948,13 +1053,21 @@ img {
 
 /* Ghi âm Voice Wave & Pulse animations */
 @keyframes voicePulse {
-  0% { transform: scale(1); opacity: 0.8; }
-  100% { transform: scale(1.2); opacity: 0.4; }
+  0% {
+    transform: scale(1);
+    opacity: 0.8;
+  }
+
+  100% {
+    transform: scale(1.2);
+    opacity: 0.4;
+  }
 }
 
 .pulse-red-animation {
   position: relative;
 }
+
 .pulse-red-animation::after {
   content: '';
   position: absolute;
@@ -968,8 +1081,15 @@ img {
 }
 
 @keyframes waveGrow {
-  0%, 100% { transform: scaleY(0.4); }
-  50% { transform: scaleY(1.2); }
+
+  0%,
+  100% {
+    transform: scaleY(0.4);
+  }
+
+  50% {
+    transform: scaleY(1.2);
+  }
 }
 
 .wave-bar {
@@ -977,16 +1097,35 @@ img {
   animation: waveGrow 1s ease-in-out infinite;
 }
 
-.wave-bar:nth-child(1) { animation-delay: 0.1s; }
-.wave-bar:nth-child(2) { animation-delay: 0.3s; }
-.wave-bar:nth-child(3) { animation-delay: 0s; }
-.wave-bar:nth-child(4) { animation-delay: 0.4s; }
-.wave-bar:nth-child(5) { animation-delay: 0.2s; }
+.wave-bar:nth-child(1) {
+  animation-delay: 0.1s;
+}
+
+.wave-bar:nth-child(2) {
+  animation-delay: 0.3s;
+}
+
+.wave-bar:nth-child(3) {
+  animation-delay: 0s;
+}
+
+.wave-bar:nth-child(4) {
+  animation-delay: 0.4s;
+}
+
+.wave-bar:nth-child(5) {
+  animation-delay: 0.2s;
+}
 
 /* RightSidebar Entrance and Micro-interactions */
 @keyframes slideInRight {
-  from { transform: translateX(100%); }
-  to { transform: translateX(0); }
+  from {
+    transform: translateX(100%);
+  }
+
+  to {
+    transform: translateX(0);
+  }
 }
 
 .anim-sidebar-enter {
@@ -996,6 +1135,7 @@ img {
 .sidebar-close-btn {
   transition: background-color 0.15s ease, color 0.15s ease !important;
 }
+
 @media (hover: hover) {
   .sidebar-close-btn:hover {
     background: var(--bg-card-hover) !important;
@@ -1014,9 +1154,11 @@ img {
 .action-circle-hover {
   cursor: pointer;
 }
+
 .action-circle-inner {
   transition: background-color 0.16s cubic-bezier(0.22, 1, 0.36, 1), color 0.16s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.16s cubic-bezier(0.22, 1, 0.36, 1) !important;
 }
+
 @media (hover: hover) {
   .action-circle-hover:hover .action-circle-inner {
     background: rgba(99, 102, 241, 0.22) !important;
@@ -1031,6 +1173,7 @@ img {
   border: 1px solid var(--border-color) !important;
   transition: background-color 0.14s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.14s cubic-bezier(0.22, 1, 0.36, 1) !important;
 }
+
 @media (hover: hover) {
   .member-list-item:hover {
     background: var(--bg-surface) !important;
@@ -1038,13 +1181,16 @@ img {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
+
+  *,
+  *::before,
+  *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.08s !important;
   }
+
   .bg-blob {
     animation: none !important;
   }
 }
-

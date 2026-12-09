@@ -1,9 +1,17 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { FiLogOut, FiUsers, FiSearch, FiX, FiPlus, FiMessageSquare, FiCompass, FiBookOpen, FiUser, FiMaximize, FiSun, FiMoon, FiCheckSquare } from 'react-icons/fi';
 import Avatar from './Avatar';
 
-export default function Sidebar({
+// Dùng chung 1 bộ định dạng giờ duy nhất thay vì tạo mới Intl.DateTimeFormat trên mỗi dòng hội thoại
+const SIDEBAR_TIME_FORMATTER = new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit' });
+function formatSidebarTime(dateInput) {
+  if (!dateInput) return '';
+  const d = new Date(dateInput);
+  return Number.isNaN(d.getTime()) ? '' : SIDEBAR_TIME_FORMATTER.format(d);
+}
+
+function Sidebar({
   user,
   token,
   conversations,
@@ -205,21 +213,18 @@ export default function Sidebar({
     }
   };
 
-  // Lọc cuộc hội thoại
-  const filteredConversations = conversations.filter(conv => {
-    const other = conv.members ? conv.members.find(m => m.user.id !== user.id) : null;
-    const nameToSearch = conv.isGroup 
-      ? conv.name 
-      : other?.nickname || other?.user.displayName;
-    
-    const matchesSearch = nameToSearch?.toLowerCase().includes(searchTerm.toLowerCase());
-
-    // Lọc theo Tab
-    if (!matchesSearch) return false;
-    if (activeTab === 'direct') return !conv.isGroup;
-    if (activeTab === 'group') return conv.isGroup;
-    return true;
-  });
+  // Lọc cuộc hội thoại (memo hóa để không duyệt lại khi state không liên quan đổi)
+  const filteredConversations = useMemo(() => {
+    const kw = searchTerm.trim().toLowerCase();
+    return conversations.filter((conv) => {
+      if (activeTab === 'direct' && conv.isGroup) return false;
+      if (activeTab === 'group' && !conv.isGroup) return false;
+      if (!kw) return true;
+      const other = conv.members ? conv.members.find((m) => m.user.id !== user.id) : null;
+      const nameToSearch = conv.isGroup ? conv.name : other?.nickname || other?.user.displayName;
+      return Boolean(nameToSearch?.toLowerCase().includes(kw));
+    });
+  }, [conversations, searchTerm, activeTab, user.id]);
 
   // Helper lấy tên hiển thị cuộc hội thoại
   const getConversationDetails = (conv) => {
@@ -463,7 +468,7 @@ export default function Sidebar({
                         color: isUnread ? 'var(--primary)' : 'var(--text-muted)',
                         fontWeight: isUnread ? '600' : 'normal'
                       }}>
-                        {lastMsg ? new Date(lastMsg.createdAt).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}) : ''}
+                        {lastMsg ? formatSidebarTime(lastMsg.createdAt) : ''}
                       </span>
                     </div>
                     <div style={{
@@ -706,6 +711,8 @@ export default function Sidebar({
     </div>
   );
 }
+
+export default React.memo(Sidebar);
 
 const styles = {
   sidebar: {

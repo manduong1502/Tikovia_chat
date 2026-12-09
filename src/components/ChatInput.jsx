@@ -15,7 +15,7 @@ import RecordingPanel from './chatInput/RecordingPanel';
 import ReminderModal from './chatInput/ReminderModal';
 import TaskModal from './chatInput/TaskModal';
 
-export default function ChatInput({ 
+function ChatInput({ 
   token, 
   user = null,
   socket = null,
@@ -82,15 +82,24 @@ export default function ChatInput({
     });
   }, [conversation?.id]);
 
-  // Tự động co giãn chiều cao của ô nhập chat (Textarea từ 1 đến 5 dòng, chống cắt chữ trên máy phóng to cỡ chữ hệ thống như Xiaomi HyperOS)
+  // Tự động co giãn chiều cao của ô nhập chat (1 lần đọc scrollHeight duy nhất, bỏ qua ép reflow khi gõ câu ngắn 1 dòng)
   const syncTextareaHeight = () => {
     const textarea = inputRef.current;
-    if (textarea) {
-      textarea.style.height = '36px';
-      const nextHeight = textarea.value ? Math.min(Math.max(textarea.scrollHeight, 36), 120) : 36;
-      textarea.style.height = `${nextHeight}px`;
-      textarea.style.overflowY = textarea.scrollHeight > 120 ? 'auto' : 'hidden';
+    if (!textarea) return;
+    const val = textarea.value;
+    if (!val) {
+      if (textarea.style.height !== '36px') textarea.style.height = '36px';
+      if (textarea.style.overflowY !== 'hidden') textarea.style.overflowY = 'hidden';
+      return;
     }
+    if (!val.includes('\n') && val.length < 36 && textarea.style.height === '36px') {
+      return;
+    }
+    textarea.style.height = '36px';
+    const rawScrollHeight = textarea.scrollHeight;
+    const nextHeight = Math.min(Math.max(rawScrollHeight, 36), 120);
+    textarea.style.height = `${nextHeight}px`;
+    textarea.style.overflowY = rawScrollHeight > 120 ? 'auto' : 'hidden';
   };
 
   useEffect(() => {
@@ -590,3 +599,5 @@ export default function ChatInput({
     </div>
   );
 }
+
+export default React.memo(ChatInput);

@@ -44,7 +44,7 @@ const getInitials = (name) => {
   return (first + last).toUpperCase();
 };
 
-export default function Avatar({ url, name, size = 40, isOnline = false, style = {} }) {
+function Avatar({ url, name, size = 40, isOnline = false, style = {} }) {
   const [imageError, setImageError] = useState(false);
 
   // Reset image error status when the URL changes
@@ -104,6 +104,7 @@ export default function Avatar({ url, name, size = 40, isOnline = false, style =
           src={resolvedUrl}
           alt={name || 'Avatar'}
           style={imgStyle}
+          decoding="async"
           onError={() => setImageError(true)}
         />
       ) : (
@@ -115,3 +116,5 @@ export default function Avatar({ url, name, size = 40, isOnline = false, style =
     </div>
   );
 }
+
+export default React.memo(Avatar);
