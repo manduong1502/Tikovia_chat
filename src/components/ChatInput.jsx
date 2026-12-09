@@ -130,7 +130,9 @@ function ChatInput({
           isTyping: true
         });
       }
-      if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
+      setShowMoreMenu(false);
+    setShowStickers(false);
+    if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
       typingTimeoutRef.current = setTimeout(() => {
         if (isTypingRef.current) {
           isTypingRef.current = false;
@@ -179,9 +181,31 @@ function ChatInput({
     inputRef.current.focus();
   };
 
+  // Tự động đóng menu công cụ mở rộng khi hoàn tất tải tệp lên hoặc khi bấm ra ngoài
+  const containerRef = useRef(null);
+  useEffect(() => {
+    if (!isUploading) return;
+    setShowMoreMenu(false);
+    setShowStickers(false);
+  }, [isUploading]);
+
+  useEffect(() => {
+    if (!showMoreMenu && !showStickers) return;
+    const handleOutsideClick = (e) => {
+      if (containerRef.current && !containerRef.current.contains(e.target)) {
+        setShowMoreMenu(false);
+        setShowStickers(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, [showMoreMenu, showStickers]);
+
   // Đưa danh sách file (từ nút chọn nhiều file, Ctrl+V dán ảnh chụp màn hình, hoặc Kéo-Thả) vào thanh Xem trước
   const stageFiles = (rawFileList) => {
     if (!rawFileList || rawFileList.length === 0) return;
+    setShowMoreMenu(false);
+    setShowStickers(false);
     const filesArray = Array.from(rawFileList);
     const nowTag = new Date().toTimeString().slice(0, 8).replace(/:/g, '');
 
@@ -334,6 +358,8 @@ function ChatInput({
     if (!hasText && !hasStagedFiles) return;
     if (isUploading) return;
 
+    setShowMoreMenu(false);
+    setShowStickers(false);
     if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
     if (isTypingRef.current && socket && typeof socket.emit === 'function' && conversation?.id) {
       isTypingRef.current = false;
@@ -429,7 +455,7 @@ function ChatInput({
   }, []);
 
   return (
-    <div style={styles.container} className="glass chat-input-container">
+    <div ref={containerRef} style={styles.container} className="glass chat-input-container">
       {/* 0. Edit Preview Bar */}
       {editingMsg && (
         <EditPreviewBar editingMsg={editingMsg} setEditingMsg={setEditingMsg} setText={setText} />

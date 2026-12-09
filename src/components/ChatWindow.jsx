@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { FiCopy, FiCornerUpRight, FiRotateCcw, FiTrash2 } from 'react-icons/fi';
 import ChatInput from './ChatInput';
 import ChatHeader from './chatWindow/ChatHeader';
 import ChatSearchBar from './chatWindow/ChatSearchBar';
@@ -83,6 +84,7 @@ function ChatWindow({
   onRecallMessage,
   onEditMessage,
   onDeleteMessage,
+  onBulkDeleteMessages,
   onStartCall, // Trực tiếp gọi
   toggleRightSidebar,
   onlineUsers,
@@ -155,12 +157,15 @@ function ChatWindow({
     setActiveSearchIndex(prev => (prev + 1) % searchMatches.length);
   };
 
-  // Trạng thái chuyển tiếp tin nhắn & Kéo-Thả tệp trực tiếp vào cửa sổ Chat
-  const [forwardingMsg, setForwardingMsg] = useState(null);
+  // Trạng thái chuyển tiếp tin nhắn, Chọn nhiều tin nhắn kiểu Zalo & Kéo-Thả tệp trực tiếp vào cửa sổ Chat
+  const [forwardingMessages, setForwardingMessages] = useState([]);
   const [showForwardModal, setShowForwardModal] = useState(false);
   const [forwardSearchTerm, setForwardSearchTerm] = useState('');
   const [selectedForwardConvs, setSelectedForwardConvs] = useState([]);
   const [forwardNote, setForwardNote] = useState('');
+  const [isSelectMode, setIsSelectMode] = useState(false);
+  const [selectedMsgIds, setSelectedMsgIds] = useState(() => new Set());
+  const [copyFeedback, setCopyFeedback] = useState(false);
   const [isDraggingOver, setIsDraggingOver] = useState(false);
   const [droppedFiles, setDroppedFiles] = useState([]);
   const dragCounterRef = useRef(0);
@@ -199,22 +204,28 @@ function ChatWindow({
   };
 
   const handleSendForward = () => {
-    if (selectedForwardConvs.length === 0 || !forwardingMsg) return;
-    
-    const parsedMeta = forwardingMsg.metadata
-      ? (typeof forwardingMsg.metadata === 'string' ? JSON.parse(forwardingMsg.metadata) : forwardingMsg.metadata)
-      : null;
+    if (selectedForwardConvs.length === 0 || forwardingMessages.length === 0) return;
 
-    selectedForwardConvs.forEach((convId) => {
-      onSendMessage({
-        conversationId: convId,
-        type: forwardingMsg.type,
-        content: forwardingMsg.content,
-        metadata: parsedMeta
+    selectedForwardConvs.forEach((targetConvId) => {
+      forwardingMessages.forEach((fMsg) => {
+        let parsedMeta = null;
+        if (fMsg.metadata) {
+          try {
+            parsedMeta = typeof fMsg.metadata === 'string' ? JSON.parse(fMsg.metadata) : fMsg.metadata;
+          } catch (e) {
+            parsedMeta = null;
+          }
+        }
+        onSendMessage({
+          conversationId: targetConvId,
+          type: fMsg.type,
+          content: fMsg.content,
+          metadata: parsedMeta
+        });
       });
       if (forwardNote.trim()) {
         onSendMessage({
-          conversationId: convId,
+          conversationId: targetConvId,
           type: 'text',
           content: forwardNote.trim()
         });
@@ -222,14 +233,17 @@ function ChatWindow({
     });
 
     setShowForwardModal(false);
-    setForwardingMsg(null);
+    setForwardingMessages([]);
     setSelectedForwardConvs([]);
     setForwardSearchTerm('');
     setForwardNote('');
+    setIsSelectMode(false);
+    setSelectedMsgIds(new Set());
   };
 
   const handleCloseForwardModal = () => {
     setShowForwardModal(false);
+    setForwardingMessages([]);
     setSelectedForwardConvs([]);
     setForwardNote('');
   };
@@ -326,6 +340,8 @@ function ChatWindow({
   const jumpHighlightTimerRef = useRef(null);
 
   useEffect(() => {
+    setIsSelectMode(false);
+    setSelectedMsgIds(new Set());
     setJumpHighlightMsgId(null);
     if (jumpHighlightTimerRef.current) {
       clearTimeout(jumpHighlightTimerRef.current);
@@ -466,6 +482,89 @@ function ChatWindow({
     }
     return map;
   }, [messages, conversation?.members, user?.id]);
+
+  useEffect(() => {
+    if (!isSelectMode) return;
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        setIsSelectMode(false);
+        setSelectedMsgIds(new Set());
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isSelectMode]);
+
+  const selectedMessagesOrdered = useMemo(() => {
+    if (!isSelectMode || selectedMsgIds.size === 0) return [];
+    return messages.filter((m) => selectedMsgIds.has(m.id) && !m.isRecalled && m.status !== 'sending');
+  }, [isSelectMode, selectedMsgIds, messages]);
+
+  const selectedTextMessages = useMemo(
+    () => selectedMessagesOrdered.filter((m) => m.type === 'text' && m.content),
+    [selectedMessagesOrdered]
+  );
+
+  const canRecallAllSelected = useMemo(
+    () =>
+      selectedMessagesOrdered.length > 0 &&
+      selectedMessagesOrdered.every((m) => m.senderId === user.id && !m.isRecalled),
+    [selectedMessagesOrdered, user.id]
+  );
+
+  const exitSelectMode = useCallback(() => {
+    setIsSelectMode(false);
+    setSelectedMsgIds(new Set());
+  }, []);
+
+  const handleCopySelected = useCallback(() => {
+    if (selectedTextMessages.length === 0) return;
+    const combined = selectedTextMessages.map((m) => m.content).join('\n');
+    navigator.clipboard?.writeText(combined).catch(() => {});
+    setCopyFeedback(true);
+    setTimeout(() => setCopyFeedback(false), 1600);
+  }, [selectedTextMessages]);
+
+  const handleShareSelected = useCallback(() => {
+    if (selectedMessagesOrdered.length === 0) return;
+    setForwardingMessages(selectedMessagesOrdered);
+    setShowForwardModal(true);
+  }, [selectedMessagesOrdered]);
+
+  const handleRecallSelected = useCallback(() => {
+    if (!canRecallAllSelected) return;
+    if (
+      !confirm(
+        `Thu hồi ${selectedMessagesOrdered.length} tin nhắn đã chọn đối với tất cả mọi người?`
+      )
+    ) {
+      return;
+    }
+    selectedMessagesOrdered.forEach((m) => {
+      onRecallMessage(m.id);
+    });
+    exitSelectMode();
+  }, [canRecallAllSelected, selectedMessagesOrdered, onRecallMessage, exitSelectMode]);
+
+  const handleDeleteSelectedForMe = useCallback(async () => {
+    if (selectedMessagesOrdered.length === 0) return;
+    if (
+      !confirm(
+        `Xóa ${selectedMessagesOrdered.length} tin nhắn đã chọn ở phía bạn? (Người khác vẫn sẽ nhìn thấy)`
+      )
+    ) {
+      return;
+    }
+    const ids = selectedMessagesOrdered.map((m) => m.id);
+    const idSet = new Set(ids);
+    setServerPinnedMessages((prev) => prev.filter((m) => !idSet.has(m.id)));
+    if (onBulkDeleteMessages) {
+      await onBulkDeleteMessages(ids);
+    } else {
+      ids.forEach((id) => onDeleteMessage(id));
+    }
+    exitSelectMode();
+  }, [selectedMessagesOrdered, onBulkDeleteMessages, onDeleteMessage, exitSelectMode]);
 
   // Giá trị mới nhất cho các hàm thao tác ổn định (actions) đọc qua ref → hàm không đổi danh tính giữa các lần render
   const latestRef = useRef({});
@@ -650,8 +749,23 @@ function ChatWindow({
       toggleReaction: (msgId, emoji) => latestRef.current.onToggleReaction(msgId, emoji),
       reply: (msg) => setReplyingTo(msg),
       forward: (msg) => {
-        setForwardingMsg(msg);
+        setForwardingMessages([msg]);
         setShowForwardModal(true);
+      },
+      enterSelectMode: (msgId) => {
+        setActivePopoverMsgId(null);
+        setActiveReactMsgId(null);
+        setIsSelectMode(true);
+        setSelectedMsgIds(new Set(msgId ? [msgId] : []));
+      },
+      toggleSelectMsg: (msgId) => {
+        if (!msgId) return;
+        setSelectedMsgIds((prev) => {
+          const next = new Set(prev);
+          if (next.has(msgId)) next.delete(msgId);
+          else next.add(msgId);
+          return next;
+        });
       },
       // Ghim / bỏ ghim tin nhắn
       pin: (msgId) => {
@@ -968,6 +1082,8 @@ function ChatWindow({
                 isSearchMatch={searchMatchIds.has(msg.id)}
                 isActiveSearchMatch={activeSearchMatchId !== undefined && activeSearchMatchId === msg.id}
                 isJumpHighlighted={jumpHighlightMsgId === msg.id}
+                isSelectMode={isSelectMode}
+                isSelected={isSelectMode && selectedMsgIds.has(msg.id)}
                 readBy={readersByMessageId.get(msg.id) || null}
                 actions={actions}
               />
@@ -992,26 +1108,190 @@ function ChatWindow({
         <div ref={messagesEndRef} />
       </div>
 
-      {/* Bottom Input Component */}
-      <ChatInput 
-        token={token} 
-        user={user}
-        socket={socket}
-        conversation={conversation}
-        onSendMessage={onSendMessage} 
-        replyingTo={replyingTo}
-        setReplyingTo={setReplyingTo}
-        editingMsg={editingMsg}
-        setEditingMsg={setEditingMsg}
-        onEditMessage={onEditMessage}
-        droppedFiles={droppedFiles}
-        onConsumeDroppedFiles={handleConsumeDroppedFiles}
-      />
+      {/* Bottom Input Component hoặc Thanh Chọn Nhiều Tin Nhắn kiểu Zalo (Ảnh 5) */}
+      {isSelectMode ? (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '10px',
+            padding: '12px 18px max(12px, env(safe-area-inset-bottom, 0px)) 18px',
+            background: 'var(--bg-secondary)',
+            borderTop: '1px solid var(--border-color)',
+            zIndex: 25
+          }}
+          className="anim-fade"
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '9px' }}>
+            <span
+              style={{
+                minWidth: '24px',
+                height: '24px',
+                padding: '0 7px',
+                borderRadius: '7px',
+                background: '#2563eb',
+                color: '#ffffff',
+                fontSize: '0.8rem',
+                fontWeight: '700',
+                fontVariantNumeric: 'tabular-nums',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center'
+              }}
+            >
+              {selectedMessagesOrdered.length}
+            </span>
+            <span style={{ fontSize: '0.86rem', fontWeight: '600', color: 'var(--text-primary)' }}>
+              {copyFeedback ? 'Đã sao chép!' : 'Đã chọn'}
+            </span>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              onClick={handleCopySelected}
+              disabled={selectedTextMessages.length === 0}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '7px 13px',
+                borderRadius: '999px',
+                border: '1px solid var(--border-color)',
+                background: 'var(--bg-surface)',
+                color: 'var(--text-primary)',
+                fontSize: '0.8rem',
+                fontWeight: '600',
+                cursor: selectedTextMessages.length === 0 ? 'not-allowed' : 'pointer',
+                opacity: selectedTextMessages.length === 0 ? 0.42 : 1
+              }}
+              className="btn-interactive"
+              title="Sao chép nội dung văn bản của các tin nhắn đã chọn"
+            >
+              <FiCopy size={13} />
+              <span>Sao chép</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleShareSelected}
+              disabled={selectedMessagesOrdered.length === 0}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '7px 13px',
+                borderRadius: '999px',
+                border: '1px solid var(--border-color)',
+                background: 'var(--bg-surface)',
+                color: 'var(--text-primary)',
+                fontSize: '0.8rem',
+                fontWeight: '600',
+                cursor: selectedMessagesOrdered.length === 0 ? 'not-allowed' : 'pointer',
+                opacity: selectedMessagesOrdered.length === 0 ? 0.42 : 1
+              }}
+              className="btn-interactive"
+              title="Chia sẻ các tin nhắn đã chọn sang cuộc hội thoại khác"
+            >
+              <FiCornerUpRight size={14} />
+              <span>Chia sẻ</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleRecallSelected}
+              disabled={!canRecallAllSelected}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '7px 13px',
+                borderRadius: '999px',
+                border: '1px solid rgba(244, 63, 94, 0.3)',
+                background: 'rgba(244, 63, 94, 0.14)',
+                color: '#fb7185',
+                fontSize: '0.8rem',
+                fontWeight: '600',
+                cursor: !canRecallAllSelected ? 'not-allowed' : 'pointer',
+                opacity: !canRecallAllSelected ? 0.36 : 1
+              }}
+              className="btn-interactive"
+              title={
+                canRecallAllSelected
+                  ? 'Thu hồi tất cả tin nhắn đã chọn đối với mọi người'
+                  : 'Chỉ thu hồi được khi tất cả tin nhắn đã chọn là của bạn'
+              }
+            >
+              <FiRotateCcw size={13} />
+              <span>Thu hồi</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleDeleteSelectedForMe}
+              disabled={selectedMessagesOrdered.length === 0}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '7px 13px',
+                borderRadius: '999px',
+                border: '1px solid rgba(239, 68, 68, 0.45)',
+                background: 'rgba(220, 38, 38, 0.25)',
+                color: '#fecaca',
+                fontSize: '0.8rem',
+                fontWeight: '600',
+                cursor: selectedMessagesOrdered.length === 0 ? 'not-allowed' : 'pointer',
+                opacity: selectedMessagesOrdered.length === 0 ? 0.42 : 1
+              }}
+              className="btn-interactive"
+              title="Xóa các tin nhắn đã chọn ở phía tôi"
+            >
+              <FiTrash2 size={13} />
+              <span>Xóa</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={exitSelectMode}
+              style={{
+                padding: '7px 10px',
+                border: 'none',
+                background: 'transparent',
+                color: 'var(--text-primary)',
+                fontSize: '0.84rem',
+                fontWeight: '600',
+                cursor: 'pointer'
+              }}
+              className="btn-interactive"
+            >
+              Hủy
+            </button>
+          </div>
+        </div>
+      ) : (
+        <ChatInput 
+          token={token} 
+          user={user}
+          socket={socket}
+          conversation={conversation}
+          onSendMessage={onSendMessage} 
+          replyingTo={replyingTo}
+          setReplyingTo={setReplyingTo}
+          editingMsg={editingMsg}
+          setEditingMsg={setEditingMsg}
+          onEditMessage={onEditMessage}
+          droppedFiles={droppedFiles}
+          onConsumeDroppedFiles={handleConsumeDroppedFiles}
+        />
+      )}
 
       {/* Forward Modal */}
-      {showForwardModal && forwardingMsg && (
+      {showForwardModal && forwardingMessages.length > 0 && (
         <ForwardModal
-          forwardingMsg={forwardingMsg}
+          forwardingMessages={forwardingMessages}
           conversations={conversations}
           user={user}
           forwardSearchTerm={forwardSearchTerm}

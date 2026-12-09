@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import { FiLogOut, FiUsers, FiSearch, FiX, FiPlus, FiMessageSquare, FiCompass, FiBookOpen, FiUser, FiMaximize, FiSun, FiMoon, FiCheckSquare } from 'react-icons/fi';
+import { FiLogOut, FiUsers, FiSearch, FiX, FiPlus, FiMessageSquare, FiCompass, FiBookOpen, FiUser, FiMaximize, FiSun, FiMoon, FiCheckSquare, FiMoreHorizontal, FiTrash2 } from 'react-icons/fi';
+import { BsPinAngle, BsPinAngleFill } from 'react-icons/bs';
 import Avatar from './Avatar';
 
 // Dùng chung 1 bộ định dạng giờ duy nhất thay vì tạo mới Intl.DateTimeFormat trên mỗi dòng hội thoại
@@ -32,7 +33,9 @@ function Sidebar({
   onDismissPushBanner,
   onShowTasks,
   pendingTasksCount,
-  lastReadTimestamps
+  lastReadTimestamps,
+  onTogglePinConversation,
+  onDeleteConversation
 }) {
   const [searchTerm, setSearchTerm] = useState('');
   const [showCreateGroup, setShowCreateGroup] = useState(false);
@@ -43,6 +46,31 @@ function Sidebar({
   const [selectedUsers, setSelectedUsers] = useState([]);
   const [activeTab, setActiveTab] = useState('all'); // 'all', 'direct', 'group'
   const [uncontactedUsers, setUncontactedUsers] = useState([]);
+  const [convMenu, setConvMenu] = useState(null); // { conv, x, y }
+
+  useEffect(() => {
+    if (!convMenu) return;
+    const closeMenu = () => setConvMenu(null);
+    const onKey = (e) => {
+      if (e.key === 'Escape') setConvMenu(null);
+    };
+    window.addEventListener('click', closeMenu);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('click', closeMenu);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [convMenu]);
+
+  const openConvContextMenu = (e, conv) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const menuWidth = 196;
+    const menuHeight = 96;
+    const x = Math.min(Math.max(10, e.clientX), window.innerWidth - menuWidth - 10);
+    const y = Math.min(Math.max(10, e.clientY), window.innerHeight - menuHeight - 10);
+    setConvMenu({ conv, x, y });
+  };
 
   const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 
@@ -393,7 +421,7 @@ function Sidebar({
           }}
           className="btn-interactive"
         >
-          Ưu tiên
+          Tất cả
         </button>
         <button 
           onClick={() => setActiveTab('direct')} 
@@ -451,7 +479,8 @@ function Sidebar({
                     setActiveConversation(conv);
                     setMobileActiveView('chat');
                   }}
-                  className={`sidebar-item-premium ${isSelected ? 'active' : ''} ${isUnread ? 'unread' : ''}`}
+                  onContextMenu={(e) => openConvContextMenu(e, conv)}
+                  className={`sidebar-item-premium ${isSelected ? 'active' : ''} ${isUnread ? 'unread' : ''} ${conv.isPinned ? 'is-pinned-conv' : ''}`}
                 >
                   <Avatar url={avatar} name={name} size={42} isOnline={isOnline} />
                   <div style={styles.itemContent}>
@@ -465,10 +494,20 @@ function Sidebar({
                       </span>
                       <span style={{
                         ...styles.itemTime,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '5px',
                         color: isUnread ? 'var(--primary)' : 'var(--text-muted)',
                         fontWeight: isUnread ? '600' : 'normal'
                       }}>
-                        {lastMsg ? formatSidebarTime(lastMsg.createdAt) : ''}
+                        {conv.isPinned && (
+                          <BsPinAngleFill
+                            size={11}
+                            style={{ color: '#818cf8', transform: 'rotate(45deg)', flexShrink: 0 }}
+                            title="Cuộc hội thoại đã ghim"
+                          />
+                        )}
+                        <span>{lastMsg ? formatSidebarTime(lastMsg.createdAt) : ''}</span>
                       </span>
                     </div>
                     <div style={{
@@ -510,6 +549,14 @@ function Sidebar({
                       {unreadCount > 99 ? '99+' : unreadCount}
                     </div>
                   )}
+                  <button
+                    type="button"
+                    className="sidebar-conv-more-btn btn-interactive"
+                    title="Tùy chọn hội thoại"
+                    onClick={(e) => openConvContextMenu(e, conv)}
+                  >
+                    <FiMoreHorizontal size={15} />
+                  </button>
                 </div>
               );
             })}
@@ -708,6 +755,93 @@ function Sidebar({
         </div>,
         document.body
       )}
+
+      {/* Context Menu Ghim / Xóa cuộc hội thoại */}
+      {convMenu &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            style={{
+              position: 'fixed',
+              top: `${convMenu.y}px`,
+              left: `${convMenu.x}px`,
+              zIndex: 99999,
+              minWidth: '190px',
+              background: 'rgba(17, 21, 32, 0.96)',
+              border: '1px solid rgba(255, 255, 255, 0.12)',
+              borderRadius: '12px',
+              padding: '6px',
+              boxShadow: '0 14px 36px rgba(0, 0, 0, 0.55)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '2px'
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                if (onTogglePinConversation) {
+                  onTogglePinConversation(convMenu.conv.id, !convMenu.conv.isPinned);
+                }
+                setConvMenu(null);
+              }}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '9px',
+                width: '100%',
+                padding: '9px 11px',
+                background: 'transparent',
+                border: 'none',
+                borderRadius: '8px',
+                color: 'var(--text-primary)',
+                fontSize: '0.82rem',
+                fontWeight: '500',
+                cursor: 'pointer',
+                textAlign: 'left'
+              }}
+              className="list-row-smooth"
+            >
+              <BsPinAngle size={14} style={{ transform: 'rotate(45deg)', color: '#818cf8', flexShrink: 0 }} />
+              <span>{convMenu.conv.isPinned ? 'Bỏ ghim hội thoại' : 'Ghim hội thoại'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                const targetId = convMenu.conv.id;
+                setConvMenu(null);
+                if (
+                  onDeleteConversation &&
+                  confirm('Xóa cuộc hội thoại này ở phía bạn? Toàn bộ lịch sử trò chuyện cũ sẽ bị ẩn khỏi danh sách của bạn (người khác vẫn giữ nguyên).')
+                ) {
+                  onDeleteConversation(targetId);
+                }
+              }}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '9px',
+                width: '100%',
+                padding: '9px 11px',
+                background: 'transparent',
+                border: 'none',
+                borderRadius: '8px',
+                color: 'var(--danger)',
+                fontSize: '0.82rem',
+                fontWeight: '500',
+                cursor: 'pointer',
+                textAlign: 'left'
+              }}
+              className="list-row-smooth"
+            >
+              <FiTrash2 size={14} style={{ flexShrink: 0 }} />
+              <span>Xóa cuộc hội thoại</span>
+            </button>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

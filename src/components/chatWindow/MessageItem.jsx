@@ -1,5 +1,5 @@
 import React from 'react';
-import { FiSmile, FiCopy, FiCornerUpLeft, FiShare2, FiEdit3, FiTrash2 } from 'react-icons/fi';
+import { FiCheck, FiCheckSquare, FiSmile, FiCopy, FiCornerUpLeft, FiShare2, FiEdit3, FiTrash2, FiMoreHorizontal } from 'react-icons/fi';
 import { BsPinAngle } from 'react-icons/bs';
 import Avatar from '../Avatar';
 import MessageContent, { ReplyContext } from './MessageContent';
@@ -38,6 +38,8 @@ function MessageItem({
   isSearchMatch,
   isActiveSearchMatch,
   isJumpHighlighted,
+  isSelectMode,
+  isSelected,
   readBy,
   actions
 }) {
@@ -50,6 +52,7 @@ function MessageItem({
 
   const isSingle = isGroupStart && isGroupEnd;
   const isPinnedActive = Boolean(msg.isPinned && !msg.isRecalled);
+  const canSelect = Boolean(!msg.isRecalled && msg.status !== 'sending');
 
   return (
     <React.Fragment>
@@ -63,13 +66,55 @@ function MessageItem({
       <div 
         id={`msg-${msg.id}`}
         className="message-row-hover"
+        onClick={
+          isSelectMode && canSelect
+            ? (e) => {
+                e.stopPropagation();
+                actions.toggleSelectMsg(msg.id);
+              }
+            : undefined
+        }
         style={{
           ...styles.messageRow,
-          alignSelf: isMe ? 'flex-end' : 'flex-start',
-          justifyContent: isMe ? 'flex-end' : 'flex-start',
+          ...(isSelectMode
+            ? {
+                width: '100%',
+                maxWidth: '100%',
+                alignSelf: 'stretch',
+                justifyContent: 'flex-start',
+                alignItems: 'center',
+                padding: '4px 8px',
+                borderRadius: '12px',
+                background: isSelected ? 'rgba(59, 130, 246, 0.11)' : 'transparent',
+                cursor: canSelect ? 'pointer' : 'default'
+              }
+            : {
+                alignSelf: isMe ? 'flex-end' : 'flex-start',
+                justifyContent: isMe ? 'flex-end' : 'flex-start'
+              }),
           marginBottom: totalReactions > 0 ? '16px' : isGroupEnd ? '12px' : '3px'
         }}
       >
+        {isSelectMode && (
+          <div
+            style={{
+              width: '20px',
+              height: '20px',
+              borderRadius: '50%',
+              border: isSelected ? '1.5px solid #3b82f6' : '1.5px solid rgba(148, 163, 184, 0.5)',
+              background: isSelected ? '#3b82f6' : 'rgba(15, 23, 42, 0.45)',
+              color: '#ffffff',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0,
+              marginRight: '10px',
+              opacity: canSelect ? 1 : 0.3
+            }}
+          >
+            {isSelected && <FiCheck size={12} strokeWidth={3} />}
+          </div>
+        )}
         {!isMe && (
           !isGroupEnd ? (
             <div style={{ width: '32px', height: '32px' }} />
@@ -82,7 +127,12 @@ function MessageItem({
             />
           )
         )}
-        <div style={styles.messageContentWrapper}>
+        <div
+          style={{
+            ...styles.messageContentWrapper,
+            ...(isSelectMode && isMe ? { marginLeft: 'auto', maxWidth: '82%' } : isSelectMode ? { maxWidth: '82%' } : {})
+          }}
+        >
           {senderName != null && <span style={styles.senderLabel}>{senderName}</span>}
           {isPinnedActive && (
             <div
@@ -131,7 +181,7 @@ function MessageItem({
               } ${isPinnedActive ? 'bubble-pinned-highlight' : ''} ${isJumpHighlighted ? 'bubble-jump-highlight' : ''}`}
               onContextMenu={(e) => {
                 e.preventDefault();
-                if (msg.status === 'sending' || msg.isRecalled) return;
+                if (isSelectMode || msg.status === 'sending' || msg.isRecalled) return;
                 if (isPopoverOpen) {
                   actions.closePopover();
                 } else {
@@ -139,12 +189,19 @@ function MessageItem({
                 }
               }}
               onTouchStart={(e) => {
-                if (msg.status === 'sending' || msg.isRecalled) return;
+                if (isSelectMode || msg.status === 'sending' || msg.isRecalled) return;
                 actions.startLongPress(e, msg.id, isMe);
               }}
               onTouchEnd={actions.cancelLongPress}
               onTouchMove={actions.cancelLongPress}
               onClick={(e) => {
+                if (isSelectMode) {
+                  if (canSelect) {
+                    e.stopPropagation();
+                    actions.toggleSelectMsg(msg.id);
+                  }
+                  return;
+                }
                 e.stopPropagation();
                 if (!isGroupEnd) {
                   actions.toggleTime(msg.id);
@@ -171,11 +228,13 @@ function MessageItem({
               }}
             >
               {msg.replyTo && <ReplyContext replyTo={msg.replyTo} isMe={isMe} senderName={replySenderName} />}
-              <MessageContent msg={msg} isMe={isMe} userId={userId} actions={actions} />
+              <div style={isSelectMode ? { pointerEvents: 'none' } : undefined}>
+                <MessageContent msg={msg} isMe={isMe} userId={userId} actions={actions} />
+              </div>
             </div>
 
             {/* Options Trigger Buttons next to bubble — bọc vùng đệm vô hình liền mạch với bong bóng để di chuột sang bấm cực dễ */}
-            {!msg.isRecalled && msg.status !== 'sending' && (
+            {!isSelectMode && !msg.isRecalled && msg.status !== 'sending' && (
               <div
                 style={{
                   position: 'absolute',
@@ -367,6 +426,22 @@ function MessageItem({
                       <FiTrash2 size={15} />
                     </button>
                   )}
+                  {/* 8. More Button (mở menu đầy đủ gồm Chọn nhiều tin nhắn / Xóa phía tôi ngay trên Desktop giống Zalo) */}
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (isPopoverOpen) {
+                        actions.closePopover();
+                      } else {
+                        actions.openPopover(e, msg.id, isMe);
+                      }
+                    }}
+                    style={styles.inlineActionBtn}
+                    className="inline-action-btn btn-interactive"
+                    title="Thêm tùy chọn"
+                  >
+                    <FiMoreHorizontal size={15} />
+                  </button>
                 </div>
               </div>
             )}
@@ -475,6 +550,17 @@ function MessageItem({
                       Sửa tin nhắn
                     </button>
                   )}
+                  <button
+                    onClick={() => {
+                      actions.enterSelectMode(msg.id);
+                      actions.closePopover();
+                    }}
+                    style={{ ...styles.popoverActionItem, display: 'flex', alignItems: 'center', gap: '8px' }}
+                    className="btn-interactive"
+                  >
+                    <FiCheckSquare size={14} style={{ color: 'var(--primary)', flexShrink: 0 }} />
+                    <span>Chọn nhiều tin nhắn</span>
+                  </button>
                   <button 
                     onClick={() => {
                         if (confirm('Xóa tin nhắn này phía bạn? Người khác vẫn sẽ nhìn thấy.')) {
@@ -485,7 +571,7 @@ function MessageItem({
                     style={{...styles.popoverActionItem, color: 'var(--danger)'}}
                     className="btn-interactive"
                   >
-                    Xóa phía tôi
+                    Xóa chỉ ở phía tôi
                   </button>
                 </div>
               </div>

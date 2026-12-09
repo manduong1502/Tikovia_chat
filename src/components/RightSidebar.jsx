@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { FiX, FiEdit3, FiSearch, FiImage, FiFileText, FiLink, FiDownload, FiChevronLeft, FiUser, FiBell, FiCheckSquare, FiClock } from 'react-icons/fi';
+import { FiX, FiEdit3, FiSearch, FiImage, FiFileText, FiLink, FiDownload, FiChevronLeft, FiUser, FiBell, FiCheckSquare, FiClock, FiTrash2 } from 'react-icons/fi';
+import { BsPinAngle } from 'react-icons/bs';
 import Avatar from './Avatar';
 import { getDownloadFileUrl } from './chatWindow/chatWindowUtils';
 
@@ -120,6 +121,8 @@ export default function RightSidebar({
   onUpdateNickname,
   onUpdateWallpaper,
   onToggleMute,
+  onTogglePinConversation,
+  onDeleteConversation,
   mobileActiveView,
   setMobileActiveView,
   className,
@@ -627,9 +630,22 @@ export default function RightSidebar({
               <div style={styles.actionCircle} className="action-circle-inner"><FiSearch size={18} /></div>
               <span style={styles.actionLabel}>Tìm tin nhắn</span>
             </div>
-            <div style={styles.actionItem} className="action-circle-hover">
-              <div style={styles.actionCircle} className="action-circle-inner"><FiUser size={18} /></div>
-              <span style={styles.actionLabel}>Trang cá nhân</span>
+            <div
+              style={styles.actionItem}
+              onClick={() => onTogglePinConversation && onTogglePinConversation(conversation.id, !conversation.isPinned)}
+              className="action-circle-hover"
+            >
+              <div
+                style={{
+                  ...styles.actionCircle,
+                  background: conversation.isPinned ? 'rgba(99, 102, 241, 0.22)' : undefined,
+                  color: conversation.isPinned ? '#a5b4fc' : undefined
+                }}
+                className="action-circle-inner"
+              >
+                <BsPinAngle size={18} style={{ transform: 'rotate(45deg)' }} />
+              </div>
+              <span style={styles.actionLabel}>{conversation.isPinned ? 'Bỏ ghim' : 'Ghim hội thoại'}</span>
             </div>
             <div style={styles.actionItem} onClick={() => setShowWallpaperSelector(prev => !prev)} className="action-circle-hover">
               <div style={styles.actionCircle} className="action-circle-inner"><FiImage size={18} /></div>
@@ -1048,6 +1064,43 @@ export default function RightSidebar({
             )}
           </div>
         </div>
+
+        {/* 4. Nút Xóa cuộc hội thoại ở phía tôi */}
+        {onDeleteConversation && (
+          <div className="glass-card anim-slide-up" style={{ ...styles.section, padding: '12px 14px' }}>
+            <button
+              type="button"
+              onClick={() => {
+                if (
+                  confirm(
+                    'Xóa cuộc hội thoại này ở phía bạn? Toàn bộ tin nhắn cũ sẽ bị xóa khỏi danh sách của bạn (người khác vẫn giữ nguyên).'
+                  )
+                ) {
+                  onDeleteConversation(conversation.id);
+                }
+              }}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '8px',
+                width: '100%',
+                padding: '10px 14px',
+                borderRadius: '10px',
+                border: '1px solid rgba(244, 63, 94, 0.3)',
+                background: 'rgba(244, 63, 94, 0.1)',
+                color: '#fb7185',
+                fontSize: '0.84rem',
+                fontWeight: '600',
+                cursor: 'pointer'
+              }}
+              className="btn-interactive"
+            >
+              <FiTrash2 size={15} />
+              <span>Xóa cuộc hội thoại</span>
+            </button>
+          </div>
+        )}
       {/* Modal Thêm thành viên — Render qua Portal thẳng ra document.body để không bị backdrop-filter của RightSidebar đẩy lệch ra ngoài màn hình */}
       {showAddMembersModal &&
         typeof document !== 'undefined' &&

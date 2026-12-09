@@ -20,6 +20,20 @@ import { initAudioUnlock, playNotificationChime } from './utils/sound';
 const ProfileView = React.lazy(() => import('./components/ProfileView'));
 const TasksView = React.lazy(() => import('./components/TasksView'));
 
+function sortConversationsWithPins(list) {
+  return [...list].sort((a, b) => {
+    if (Boolean(a.isPinned) !== Boolean(b.isPinned)) {
+      return a.isPinned ? -1 : 1;
+    }
+    if (a.isPinned && b.isPinned) {
+      const pa = a.pinnedAt ? new Date(a.pinnedAt).getTime() : 0;
+      const pb = b.pinnedAt ? new Date(b.pinnedAt).getTime() : 0;
+      if (pb !== pa) return pb - pa;
+    }
+    return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
+  });
+}
+
 function isSameMessageSnapshot(a, b) {
   if (a === b) return true;
   if (!a || !b || a.id !== b.id) return false;
@@ -30,7 +44,9 @@ function isSameMessageSnapshot(a, b) {
     a.pinnedAt !== b.pinnedAt ||
     a.updatedAt !== b.updatedAt ||
     a.metadata !== b.metadata ||
-    a.status !== b.status
+    a.status !== b.status ||
+    (a.replyTo?.id || null) !== (b.replyTo?.id || null) ||
+    Array.isArray(a.reactions) !== Array.isArray(b.reactions)
   ) {
     return false;
   }
@@ -529,11 +545,13 @@ export default function App() {
     // Lắng nghe tin nhắn mới (Cập nhật state trực tiếp không cần gọi lại fetchConversations)
     newSocket.on('receive-message', (newMessage) => {
       const activeConv = activeConversationRef.current;
+      const isSameActiveConv = Boolean(activeConv && activeConv.id === newMessage.conversationId);
       const isChatVisible = window.innerWidth > 768 || mobileActiveViewRef.current === 'chat';
-      const isConvOpenOnScreen = Boolean(activeConv && activeConv.id === newMessage.conversationId && isChatVisible);
-      const isViewingThisConv = Boolean(isConvOpenOnScreen && document.visibilityState === 'visible');
+      const isViewingThisConv = Boolean(isSameActiveConv && isChatVisible && document.visibilityState === 'visible');
 
-      if (isConvOpenOnScreen) {
+      // LUÔN cập nhật danh sách tin nhắn nếu đây là phòng đang được giữ trong activeConversation
+      // (kể cả khi trên di động người dùng vừa bấm Back ra ngoài danh sách rồi bấm vào lại phòng đó -> không bao giờ bị mất/chậm tin!)
+      if (isSameActiveConv) {
         if (isViewingThisConv) {
           const nowIso = new Date().toISOString();
           setLastReadTimestamps((prev) => ({ ...prev, [newMessage.conversationId]: nowIso }));
@@ -571,6 +589,15 @@ export default function App() {
           }
           return [...prev, newMessage];
         });
+      } else if (newMessage.conversationId) {
+        // Phòng khác nhận tin nhắn mới -> cập nhật thẳng vào bộ nhớ đệm RAM của phòng đó để khi bấm sang thấy ngay lập tức 0ms!
+        const cachedForConv = messagesCacheRef.current.get(newMessage.conversationId);
+        if (Array.isArray(cachedForConv) && !cachedForConv.some((m) => m.id === newMessage.id)) {
+          messagesCacheRef.current.set(
+            newMessage.conversationId,
+            [...cachedForConv, newMessage].slice(-80)
+          );
+        }
       }
 
       if (newMessage.type === 'task') {
@@ -656,8 +683,7 @@ export default function App() {
               lastReadAt: isViewingThisConv ? new Date().toISOString() : c.lastReadAt
             };
           });
-          updatedList.sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
-          return updatedList;
+          return sortConversationsWithPins(updatedList);
         });
       } else {
         fetchConversations();
@@ -666,6 +692,33 @@ export default function App() {
 
     newSocket.on('conversation-updated', () => {
       fetchConversations();
+    });
+
+    // Đồng bộ ghim/bỏ ghim cuộc hội thoại giữa các thiết bị của cùng người dùng
+    newSocket.on('conversation-pin-sync', ({ conversationId, isPinned, pinnedAt } = {}) => {
+      if (!conversationId) return;
+      setConversations((prev) =>
+        sortConversationsWithPins(
+          prev.map((c) => (c.id === conversationId ? { ...c, isPinned: Boolean(isPinned), pinnedAt } : c))
+        )
+      );
+      setActiveConversation((prev) =>
+        prev && prev.id === conversationId ? { ...prev, isPinned: Boolean(isPinned), pinnedAt } : prev
+      );
+    });
+
+    // Đồng bộ xóa cuộc hội thoại ở phía tôi trên các thiết bị khác
+    newSocket.on('conversation-deleted-for-me', ({ conversationId } = {}) => {
+      if (!conversationId) return;
+      messagesCacheRef.current.delete(conversationId);
+      setConversations((prev) => prev.filter((c) => c.id !== conversationId));
+      if (activeConversationRef.current?.id === conversationId) {
+        activeConversationRef.current = null;
+        setActiveConversation(null);
+        setMessages([]);
+        setShowRightSidebar(false);
+        setMobileActiveView('list');
+      }
     });
 
     // Đã đọc trên thiết bị khác (hoặc vừa trả lời) → xoá số chưa đọc + thông báo cũ của cuộc trò chuyện này trên máy hiện tại
@@ -877,7 +930,9 @@ export default function App() {
     };
   }, [token, user, API_URL, fetchConversations, sendOfflineOutbox, triggerSoundAndToast]);
 
-  // Mở hoặc chuyển cuộc hội thoại tức thì (nạp ngay từ bộ nhớ đệm RAM 0ms, tránh nhấp nháy tin nhắn phòng cũ)
+  const [convReopenTick, setConvReopenTick] = useState(0);
+
+  // Mở hoặc chuyển cuộc hội thoại tức thì (nạp ngay từ bộ nhớ đệm RAM 0ms + tin mới nhất ở Sidebar, không bao giờ chậm hay thiếu tin)
   const handleSelectConversation = useCallback((conv) => {
     if (!conv) {
       activeConversationRef.current = null;
@@ -888,10 +943,21 @@ export default function App() {
     const prevId = activeConversationRef.current?.id;
     activeConversationRef.current = conv;
     setActiveConversation(conv);
+
+    const previewLatest = conv.messages?.[0] || null;
     if (prevId !== conv.id) {
-      const cachedMsgs = messagesCacheRef.current.get(conv.id) || [];
+      let cachedMsgs = messagesCacheRef.current.get(conv.id) || [];
+      if (previewLatest?.id && !cachedMsgs.some((m) => m.id === previewLatest.id)) {
+        cachedMsgs = [...cachedMsgs, previewLatest];
+      }
       messagesRef.current = cachedMsgs;
       setMessages(cachedMsgs);
+    } else {
+      // Bấm mở lại đúng phòng vừa thoát ra ở danh sách Mobile: đảm bảo chèn ngay tin mới nhất nếu thiếu và kích hoạt đồng bộ đã đọc
+      if (previewLatest?.id && !messagesRef.current.some((m) => m.id === previewLatest.id)) {
+        setMessages((prev) => (prev.some((m) => m.id === previewLatest.id) ? prev : [...prev, previewLatest]));
+      }
+      setConvReopenTick((t) => t + 1);
     }
     setMobileActiveView('chat');
   }, []);
@@ -1158,7 +1224,7 @@ export default function App() {
         });
       }
     }
-  }, [activeConversation?.id]);
+  }, [activeConversation?.id, convReopenTick]);
 
   useEffect(() => {
     if (!activeConversation || !token) return;
@@ -1167,6 +1233,7 @@ export default function App() {
 
     fetch(`${API_URL}/chat/conversations/${targetConvId}/messages?limit=50`, {
       headers: { Authorization: `Bearer ${token}` },
+      cache: 'no-store',
       signal: abortController.signal
     })
       .then((res) => {
@@ -1190,7 +1257,7 @@ export default function App() {
     return () => {
       abortController.abort();
     };
-  }, [activeConversation?.id, token, socket, API_URL]);
+  }, [activeConversation?.id, convReopenTick, token, socket, API_URL]);
 
   // === Action Handlers ===
   // Dùng ref đồng bộ (loadingOlderRef) chống gọi trùng khi nhiều sự kiện scroll bắn trong cùng 1 khung hình,
@@ -1388,7 +1455,19 @@ export default function App() {
           headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
         });
         if (res.ok) {
-          setMessages((prev) => prev.filter((m) => m.id !== messageId));
+          const activeConvId = activeConversationRef.current?.id;
+          setMessages((prev) => {
+            const next = prev.filter((m) => m.id !== messageId);
+            if (activeConvId) {
+              const nextLast = next[next.length - 1] || null;
+              setConversations((cPrev) =>
+                cPrev.map((c) =>
+                  c.id === activeConvId ? { ...c, messages: nextLast ? [nextLast] : [] } : c
+                )
+              );
+            }
+            return next;
+          });
         } else {
           const errData = await res.json();
           alert(errData.error || 'Lỗi khi xóa tin nhắn');
@@ -1396,6 +1475,107 @@ export default function App() {
       } catch (e) {
         console.error('Lỗi xóa tin nhắn:', e);
       }
+    },
+    [token, API_URL]
+  );
+
+  const handleBulkDeleteMessagesForMe = useCallback(
+    async (messageIds) => {
+      if (!token || !Array.isArray(messageIds) || messageIds.length === 0) return false;
+      try {
+        const res = await fetch(`${API_URL}/chat/messages/bulk-delete-for-me`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ messageIds })
+        });
+        if (res.ok) {
+          const removedSet = new Set(messageIds);
+          const activeConvId = activeConversationRef.current?.id;
+          setMessages((prev) => {
+            const next = prev.filter((m) => !removedSet.has(m.id));
+            if (activeConvId) {
+              const nextLast = next[next.length - 1] || null;
+              setConversations((cPrev) =>
+                cPrev.map((c) =>
+                  c.id === activeConvId ? { ...c, messages: nextLast ? [nextLast] : [] } : c
+                )
+              );
+            }
+            return next;
+          });
+          return true;
+        }
+        const errData = await res.json().catch(() => ({}));
+        alert(errData.error || 'Lỗi khi xóa các tin nhắn đã chọn');
+      } catch (e) {
+        console.error('Lỗi xóa nhiều tin nhắn:', e);
+      }
+      return false;
+    },
+    [token, API_URL]
+  );
+
+  const handleTogglePinConversation = useCallback(
+    async (convId, explicitNextPinned) => {
+      if (!token || !convId) return;
+      const targetConv = conversationsRef.current.find((c) => c.id === convId);
+      const nextPinned =
+        typeof explicitNextPinned === 'boolean' ? explicitNextPinned : !Boolean(targetConv?.isPinned);
+      const optimisticPinnedAt = nextPinned ? new Date().toISOString() : null;
+
+      setConversations((prev) =>
+        sortConversationsWithPins(
+          prev.map((c) =>
+            c.id === convId ? { ...c, isPinned: nextPinned, pinnedAt: optimisticPinnedAt } : c
+          )
+        )
+      );
+      setActiveConversation((prev) =>
+        prev && prev.id === convId ? { ...prev, isPinned: nextPinned, pinnedAt: optimisticPinnedAt } : prev
+      );
+
+      try {
+        const res = await fetch(`${API_URL}/chat/conversations/${convId}/pin`, {
+          method: 'PUT',
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ isPinned: nextPinned })
+        });
+        if (!res.ok) {
+          fetchConversations();
+        }
+      } catch (e) {
+        fetchConversations();
+      }
+    },
+    [token, API_URL, fetchConversations]
+  );
+
+  const handleDeleteConversationForMe = useCallback(
+    async (convId) => {
+      if (!token || !convId) return false;
+      try {
+        const res = await fetch(`${API_URL}/chat/conversations/${convId}/for-me`, {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        if (res.ok) {
+          messagesCacheRef.current.delete(convId);
+          setConversations((prev) => prev.filter((c) => c.id !== convId));
+          if (activeConversationRef.current?.id === convId) {
+            activeConversationRef.current = null;
+            setActiveConversation(null);
+            setMessages([]);
+            setShowRightSidebar(false);
+            setMobileActiveView('list');
+          }
+          return true;
+        }
+        const errData = await res.json().catch(() => ({}));
+        alert(errData.error || 'Không thể xóa cuộc hội thoại');
+      } catch (e) {
+        console.error('Lỗi xóa cuộc hội thoại:', e);
+      }
+      return false;
     },
     [token, API_URL]
   );
@@ -1622,6 +1802,8 @@ export default function App() {
           onShowTasks={handleShowTasks}
           pendingTasksCount={pendingTasksCount}
           lastReadTimestamps={lastReadTimestamps}
+          onTogglePinConversation={handleTogglePinConversation}
+          onDeleteConversation={handleDeleteConversationForMe}
         />
 
         {/* Danh bạ */}
@@ -1692,6 +1874,7 @@ export default function App() {
             onRecallMessage={handleRecallMessage}
             onEditMessage={handleEditMessage}
             onDeleteMessage={handleDeleteMessageForMe}
+            onBulkDeleteMessages={handleBulkDeleteMessagesForMe}
             onStartCall={handleStartCallInActive}
             toggleRightSidebar={handleToggleRightSidebar}
             onlineUsers={onlineUsers}
@@ -1719,6 +1902,8 @@ export default function App() {
             }}
             onUpdateNickname={handleUpdateNickname}
             onToggleMute={handleToggleMute}
+            onTogglePinConversation={handleTogglePinConversation}
+            onDeleteConversation={handleDeleteConversationForMe}
             onUpdateWallpaper={(val) => {
               setActiveWallpaper(val);
               if (activeConversation) {

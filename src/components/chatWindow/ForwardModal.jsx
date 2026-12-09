@@ -5,9 +5,10 @@ import Avatar from '../Avatar';
 import { styles } from './chatWindowStyles';
 import { getFileUrl } from './chatWindowUtils';
 
-// Hộp thoại chuyển tiếp tin nhắn sang các cuộc hội thoại khác
+// Hộp thoại chuyển tiếp 1 hoặc nhiều tin nhắn sang các cuộc hội thoại khác
 export default function ForwardModal({
   forwardingMsg,
+  forwardingMessages,
   conversations,
   user,
   forwardSearchTerm,
@@ -21,14 +22,27 @@ export default function ForwardModal({
 }) {
   if (typeof document === 'undefined') return null;
 
+  const list =
+    Array.isArray(forwardingMessages) && forwardingMessages.length > 0
+      ? forwardingMessages
+      : forwardingMsg
+        ? [forwardingMsg]
+        : [];
+
+  if (list.length === 0) return null;
+  const firstMsg = list[0];
+  const isMulti = list.length > 1;
+
   return createPortal(
     <div style={styles.modalOverlay} onClick={onClose}>
       <div style={styles.modalContent} onClick={(e) => e.stopPropagation()} className="glass-card anim-scale-in">
         <div style={styles.modalHeader}>
-          <h3 style={{ margin: 0, fontSize: '0.95rem', color: 'var(--text-primary)' }}>Chuyển tiếp tin nhắn</h3>
-          <button 
-            onClick={onClose} 
-            style={styles.modalCloseBtn} 
+          <h3 style={{ margin: 0, fontSize: '0.95rem', color: 'var(--text-primary)' }}>
+            {isMulti ? `Chia sẻ ${list.length} tin nhắn` : 'Chuyển tiếp tin nhắn'}
+          </h3>
+          <button
+            onClick={onClose}
+            style={styles.modalCloseBtn}
             className="btn-interactive"
           >
             <FiX size={18} />
@@ -47,30 +61,38 @@ export default function ForwardModal({
             alignItems: 'center',
             gap: '10px'
           }}>
-            {forwardingMsg.type === 'image' && (
+            {!isMulti && firstMsg.type === 'image' && (
               <img
-                src={getFileUrl(forwardingMsg.content)}
+                src={getFileUrl(firstMsg.content)}
                 alt="Preview"
                 style={{ width: '44px', height: '44px', borderRadius: '8px', objectFit: 'cover', flexShrink: 0 }}
               />
             )}
             <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', maxHeight: '54px' }}>
-              <strong>Nội dung: </strong>
-              {forwardingMsg.type === 'text'
-                ? forwardingMsg.content
-                : forwardingMsg.type === 'image'
-                ? '📷 Hình ảnh'
-                : forwardingMsg.type === 'file'
-                ? `📁 Tệp đính kèm`
-                : forwardingMsg.type === 'voice'
-                ? '🎙️ Tin nhắn thoại'
-                : forwardingMsg.type === 'location'
-                ? forwardingMsg.content
-                : `[${forwardingMsg.type.toUpperCase()}]`}
+              {isMulti ? (
+                <span>
+                  Đã chọn <strong>{list.length} tin nhắn</strong> để chia sẻ theo đúng thứ tự thời gian.
+                </span>
+              ) : (
+                <>
+                  <strong>Nội dung: </strong>
+                  {firstMsg.type === 'text'
+                    ? firstMsg.content
+                    : firstMsg.type === 'image'
+                      ? 'Hình ảnh'
+                      : firstMsg.type === 'file'
+                        ? 'Tệp đính kèm'
+                        : firstMsg.type === 'voice'
+                          ? 'Tin nhắn thoại'
+                          : firstMsg.type === 'location'
+                            ? firstMsg.content
+                            : `[${String(firstMsg.type || '').toUpperCase()}]`}
+                </>
+              )}
             </div>
           </div>
-          
-          <input 
+
+          <input
             type="text"
             placeholder="Tìm đồng nghiệp hoặc nhóm chat..."
             value={forwardSearchTerm}
@@ -80,12 +102,12 @@ export default function ForwardModal({
 
           <input
             type="text"
-            placeholder="Nhập lời nhắn kèm theo khi chuyển tiếp (tùy chọn)..."
+            placeholder="Nhập lời nhắn kèm theo khi chia sẻ (tùy chọn)..."
             value={forwardNote}
             onChange={(e) => setForwardNote(e.target.value)}
             style={{ ...styles.modalInput, marginTop: '6px' }}
           />
-          
+
           <div style={{
             display: 'flex',
             flexDirection: 'column',
@@ -117,12 +139,12 @@ export default function ForwardModal({
                 }
                 const isChecked = selectedForwardConvs.includes(conv.id);
                 return (
-                  <div 
+                  <div
                     key={conv.id}
                     onClick={() => {
-                      setSelectedForwardConvs(prev => 
-                        prev.includes(conv.id) 
-                          ? prev.filter(id => id !== conv.id) 
+                      setSelectedForwardConvs(prev =>
+                        prev.includes(conv.id)
+                          ? prev.filter(id => id !== conv.id)
                           : [...prev, conv.id]
                       );
                     }}
@@ -149,7 +171,7 @@ export default function ForwardModal({
                         </span>
                       </div>
                     </div>
-                    <input 
+                    <input
                       type="checkbox"
                       checked={isChecked}
                       readOnly
@@ -161,15 +183,15 @@ export default function ForwardModal({
           </div>
         </div>
         <div style={styles.modalFooter}>
-          <button 
-            onClick={onClose} 
+          <button
+            onClick={onClose}
             style={styles.btnSecondary}
             className="btn-interactive"
           >
             Hủy
           </button>
-          <button 
-            onClick={onSend} 
+          <button
+            onClick={onSend}
             disabled={selectedForwardConvs.length === 0}
             style={{
               ...styles.btnPrimary,
@@ -178,7 +200,7 @@ export default function ForwardModal({
             }}
             className="btn-interactive"
           >
-            Chuyển tiếp ({selectedForwardConvs.length})
+            Chia sẻ ({selectedForwardConvs.length})
           </button>
         </div>
       </div>
