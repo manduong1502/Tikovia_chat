@@ -702,11 +702,17 @@ function Sidebar({
                       fontWeight: isUnread ? '600' : 'normal'
                     }}>
                       {assignedTag && (
-                        <CategoryTagIcon
-                          color={assignedTag.color}
-                          size={13}
-                          title={`Phân loại: ${assignedTag.name}`}
-                        />
+                        <span
+                          style={{
+                            ...styles.assignedTagPill,
+                            backgroundColor: `${assignedTag.color}20`,
+                            borderColor: `${assignedTag.color}55`
+                          }}
+                          title={`Thẻ phân loại: ${assignedTag.name}`}
+                        >
+                          <CategoryTagIcon color={assignedTag.color} size={11} />
+                          <span style={styles.assignedTagPillText}>{assignedTag.name}</span>
+                        </span>
                       )}
                       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0, flex: 1 }}>
                         {lastMsg ? (
@@ -714,8 +720,14 @@ function Sidebar({
                             <span style={{ fontStyle: 'italic' }}>Tin nhắn đã được thu hồi</span>
                           ) : (
                             <>
-                              {lastMsg.sender?.id === user.id || lastMsg.senderId === user.id ? 'Bạn: ' : `${lastMsg.sender?.displayName || 'Hệ thống'}: `}
-                              {lastMsg.type === 'text' && lastMsg.content}
+                              {lastMsg.type === 'system'
+                                ? ''
+                                : lastMsg.sender?.id === user.id || lastMsg.senderId === user.id
+                                  ? 'Bạn: '
+                                  : conv.isGroup && lastMsg.sender?.displayName
+                                    ? `${lastMsg.sender.displayName}: `
+                                    : ''}
+                              {(lastMsg.type === 'text' || lastMsg.type === 'system') && lastMsg.content}
                               {lastMsg.type === 'image' && '📷 [Hình ảnh]'}
                               {lastMsg.type === 'file' && '📁 [Tài liệu]'}
                               {lastMsg.type === 'voice' && '🎙️ [Tin nhắn thoại]'}
@@ -1724,6 +1736,25 @@ const styles = {
     whiteSpace: 'nowrap',
     overflow: 'hidden',
     textOverflow: 'ellipsis'
+  },
+  assignedTagPill: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: '4px',
+    padding: '1px 7px',
+    borderRadius: '999px',
+    border: '1px solid transparent',
+    fontSize: '0.68rem',
+    fontWeight: '600',
+    lineHeight: '1.35',
+    color: 'var(--text-primary)',
+    maxWidth: '116px',
+    flexShrink: 0
+  },
+  assignedTagPillText: {
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap'
   },
   // Modal Styles
   modalOverlay: {
