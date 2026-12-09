@@ -810,13 +810,10 @@ function Sidebar({
             <button
               type="button"
               onClick={() => {
-                const targetId = convMenu.conv.id;
+                const targetConv = convMenu.conv;
                 setConvMenu(null);
-                if (
-                  onDeleteConversation &&
-                  confirm('Xóa cuộc hội thoại này ở phía bạn? Toàn bộ lịch sử trò chuyện cũ sẽ bị ẩn khỏi danh sách của bạn (người khác vẫn giữ nguyên).')
-                ) {
-                  onDeleteConversation(targetId);
+                if (onDeleteConversation) {
+                  onDeleteConversation(targetConv);
                 }
               }}
               style={{

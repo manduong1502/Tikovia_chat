@@ -8,6 +8,7 @@ import VideoCall from './components/VideoCall';
 import NetworkBanner from './components/NetworkBanner';
 import ContactsView from './components/ContactsView';
 import Lightbox from './components/Lightbox';
+import DeleteConversationModal from './components/DeleteConversationModal';
 import BottomNav from './components/BottomNav';
 import { useRegisterSW } from 'virtual:pwa-register/react';
 
@@ -793,12 +794,23 @@ export default function App() {
       }
     });
 
-    newSocket.on('conversation-removed', ({ conversationId }) => {
+    newSocket.on('conversation-removed', ({ conversationId } = {}) => {
+      if (!conversationId) return;
+      messagesCacheRef.current.delete(conversationId);
+      setConversations((prev) => prev.filter((c) => c.id !== conversationId));
       const activeConv = activeConversationRef.current;
       if (activeConv && activeConv.id === conversationId) {
+        activeConversationRef.current = null;
         setActiveConversation(null);
         setMessages([]);
+        setShowRightSidebar(false);
         setMobileActiveView('list');
+      }
+      if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
+        navigator.serviceWorker.controller.postMessage({
+          type: 'CLEAR_CONVERSATION_NOTIFICATIONS',
+          conversationId
+        });
       }
       fetchConversations();
     });
@@ -1550,9 +1562,25 @@ export default function App() {
     [token, API_URL, fetchConversations]
   );
 
+  const [deleteConvTarget, setDeleteConvTarget] = useState(null);
+  const [deletingConvLoading, setDeletingConvLoading] = useState(false);
+
+  const handleRequestDeleteConversation = useCallback((convOrId) => {
+    if (!convOrId) return;
+    if (typeof convOrId === 'object' && convOrId.id) {
+      setDeleteConvTarget(convOrId);
+      return;
+    }
+    const found =
+      conversationsRef.current.find((c) => c.id === convOrId) ||
+      (activeConversationRef.current?.id === convOrId ? activeConversationRef.current : null);
+    if (found) setDeleteConvTarget(found);
+  }, []);
+
   const handleDeleteConversationForMe = useCallback(
     async (convId) => {
       if (!token || !convId) return false;
+      setDeletingConvLoading(true);
       try {
         const res = await fetch(`${API_URL}/chat/conversations/${convId}/for-me`, {
           method: 'DELETE',
@@ -1568,12 +1596,49 @@ export default function App() {
             setShowRightSidebar(false);
             setMobileActiveView('list');
           }
+          setDeleteConvTarget(null);
           return true;
         }
         const errData = await res.json().catch(() => ({}));
         alert(errData.error || 'Không thể xóa cuộc hội thoại');
       } catch (e) {
         console.error('Lỗi xóa cuộc hội thoại:', e);
+      } finally {
+        setDeletingConvLoading(false);
+      }
+      return false;
+    },
+    [token, API_URL]
+  );
+
+  const handleDeleteConversationForEveryone = useCallback(
+    async (convId) => {
+      if (!token || !convId) return false;
+      setDeletingConvLoading(true);
+      try {
+        const res = await fetch(`${API_URL}/chat/conversations/${convId}`, {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        if (res.ok) {
+          messagesCacheRef.current.delete(convId);
+          setConversations((prev) => prev.filter((c) => c.id !== convId));
+          if (activeConversationRef.current?.id === convId) {
+            activeConversationRef.current = null;
+            setActiveConversation(null);
+            setMessages([]);
+            setShowRightSidebar(false);
+            setMobileActiveView('list');
+          }
+          setDeleteConvTarget(null);
+          return true;
+        }
+        const errData = await res.json().catch(() => ({}));
+        alert(errData.error || 'Không thể xóa cuộc hội thoại cho cả hai phía');
+      } catch (e) {
+        console.error('Lỗi xóa vĩnh viễn cuộc hội thoại:', e);
+      } finally {
+        setDeletingConvLoading(false);
       }
       return false;
     },
@@ -1803,7 +1868,7 @@ export default function App() {
           pendingTasksCount={pendingTasksCount}
           lastReadTimestamps={lastReadTimestamps}
           onTogglePinConversation={handleTogglePinConversation}
-          onDeleteConversation={handleDeleteConversationForMe}
+          onDeleteConversation={handleRequestDeleteConversation}
         />
 
         {/* Danh bạ */}
@@ -1903,7 +1968,7 @@ export default function App() {
             onUpdateNickname={handleUpdateNickname}
             onToggleMute={handleToggleMute}
             onTogglePinConversation={handleTogglePinConversation}
-            onDeleteConversation={handleDeleteConversationForMe}
+            onDeleteConversation={handleRequestDeleteConversation}
             onUpdateWallpaper={(val) => {
               setActiveWallpaper(val);
               if (activeConversation) {
@@ -1987,8 +2052,16 @@ export default function App() {
         </Suspense>
       )}
 
-      {/* 6. Lightbox */}
+      {/* 6. Lightbox & Hộp thoại xác nhận Xóa cuộc hội thoại 2 chiều */}
       <Lightbox image={lightboxImage} onClose={handleCloseLightbox} />
+      <DeleteConversationModal
+        conversation={deleteConvTarget}
+        currentUserId={user?.id}
+        loading={deletingConvLoading}
+        onDeleteForEveryone={handleDeleteConversationForEveryone}
+        onDeleteForMe={handleDeleteConversationForMe}
+        onClose={() => !deletingConvLoading && setDeleteConvTarget(null)}
+      />
 
       {/* 7. Bottom Navigation (Mobile) */}
       <BottomNav

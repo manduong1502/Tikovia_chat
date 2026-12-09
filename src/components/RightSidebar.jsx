@@ -1070,15 +1070,7 @@ export default function RightSidebar({
           <div className="glass-card anim-slide-up" style={{ ...styles.section, padding: '12px 14px' }}>
             <button
               type="button"
-              onClick={() => {
-                if (
-                  confirm(
-                    'Xóa cuộc hội thoại này ở phía bạn? Toàn bộ tin nhắn cũ sẽ bị xóa khỏi danh sách của bạn (người khác vẫn giữ nguyên).'
-                  )
-                ) {
-                  onDeleteConversation(conversation.id);
-                }
-              }}
+              onClick={() => onDeleteConversation(conversation)}
               style={{
                 display: 'flex',
                 alignItems: 'center',

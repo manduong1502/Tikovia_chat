@@ -530,7 +530,7 @@ export default function ProfileView({
                     }}
                   >
                     <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-                      Phiên bản ứng dụng: <strong style={{ color: 'var(--text-primary)' }}>v3.5</strong>
+                      Phiên bản ứng dụng: <strong style={{ color: 'var(--text-primary)' }}>v3.6</strong>
                     </span>
                     <button
                       type="button"
