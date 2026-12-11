@@ -55,6 +55,7 @@ function ChatInput({
 
   // Refs
   const inputRef = useRef(null);
+  const pendingCaretRef = useRef(null);
   const imageInputRef = useRef(null);
   const fileInputRef = useRef(null);
   const pendingFilesRef = useRef([]);
@@ -103,6 +104,16 @@ function ChatInput({
 
   useEffect(() => {
     syncTextareaHeight();
+    if (pendingCaretRef.current !== null && inputRef.current) {
+      const pos = pendingCaretRef.current;
+      pendingCaretRef.current = null;
+      const el = inputRef.current;
+      el.focus();
+      el.setSelectionRange(pos, pos);
+      if (pos >= el.value.length) {
+        el.scrollTop = el.scrollHeight;
+      }
+    }
   }, [text]);
 
   // Đồng bộ nội dung tin nhắn khi chuẩn bị sửa đổi
@@ -327,8 +338,8 @@ function ChatInput({
         setMentionIndex((prev) => (prev - 1 + mentionFilteredMembers.length) % mentionFilteredMembers.length);
         return;
       }
-      if (e.key === 'Enter' || e.key === 'Tab') {
-        if (e.isComposing) return;
+      if ((e.key === 'Enter' && !e.shiftKey && !e.altKey) || e.key === 'Tab') {
+        if (e.isComposing || e.nativeEvent?.isComposing || e.keyCode === 229) return;
         e.preventDefault();
         const picked = mentionFilteredMembers[mentionIndex] || mentionFilteredMembers[0];
         if (picked) handleSelectMention(picked);
@@ -342,7 +353,20 @@ function ChatInput({
     }
 
     if (e.key === 'Enter') {
-      if (e.isComposing) return; // Bỏ qua nếu đang gõ tiếng Việt (IME composition)
+      if (e.isComposing || e.nativeEvent?.isComposing || e.keyCode === 229) return; // Bỏ qua nếu đang gõ tiếng Việt (IME composition)
+      if (e.altKey) {
+        // Alt + Enter: trình duyệt không tự chèn '\n' khi giữ Alt nên chủ động chèn xuống dòng tại đúng vị trí con trỏ (giống Excel)
+        e.preventDefault();
+        const textarea = inputRef.current || e.currentTarget;
+        const currentVal = textarea ? textarea.value : text;
+        const start = typeof textarea?.selectionStart === 'number' ? textarea.selectionStart : currentVal.length;
+        const end = typeof textarea?.selectionEnd === 'number' ? textarea.selectionEnd : currentVal.length;
+        const nextText = `${currentVal.slice(0, start)}\n${currentVal.slice(end)}`;
+        pendingCaretRef.current = start + 1;
+        setText(nextText);
+        setShowMentions(false);
+        return;
+      }
       if (!e.shiftKey) {
         e.preventDefault();
         handleSendText();
@@ -526,7 +550,7 @@ function ChatInput({
             <FiSmile size={24} />
           </button>
 
-          {/* Ô nhập nhắn tin (Textarea hỗ trợ xuống dòng Shift+Enter & dán ảnh/file Ctrl+V) */}
+          {/* Ô nhập nhắn tin (Textarea hỗ trợ xuống dòng Shift+Enter / Alt+Enter & dán ảnh/file Ctrl+V) */}
           <textarea
             ref={inputRef}
             placeholder={pendingFiles.length > 0 ? "Nhập lời nhắn kèm theo..." : "Tin nhắn"}
